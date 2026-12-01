@@ -55,7 +55,9 @@ func TestIterExtensionFilters(t *testing.T) {
 			}, 0)
 			require.NoError(t, err)
 
-			ok, skip := it.processSingle(context.Background(), msg, from, 0)
+			it.queueMessage(t.Context(), msg, from, 0)
+			require.Len(t, it.pending, 1)
+			ok, skip := it.openMedia(it.pending[0])
 			require.NoError(t, it.Err())
 			require.Equal(t, tt.wantSkip, skip)
 			require.Equal(t, !tt.wantSkip, ok)
@@ -66,6 +68,49 @@ func TestIterExtensionFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPaidVideoQualityAndResumePosition(t *testing.T) {
+	manager := &peers.Manager{}
+	from := manager.Chat(&tg.Chat{ID: 1})
+	video := &tg.MessageMediaDocument{
+		Document: &tg.Document{
+			ID: 1, MimeType: "video/quicktime", Size: 1000,
+			Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeFilename{FileName: "clip.mov"},
+				&tg.DocumentAttributeVideo{W: 1920, H: 1080},
+			},
+		},
+		AltDocuments: []tg.DocumentClass{&tg.Document{
+			ID: 2, MimeType: "video/mp4", Size: 500,
+			Attributes: []tg.DocumentAttributeClass{
+				&tg.DocumentAttributeFilename{FileName: "alternative.mp4"},
+				&tg.DocumentAttributeVideo{W: 854, H: 480},
+			},
+		}},
+	}
+	msg := &tg.Message{ID: 100}
+	msg.SetMedia(&tg.MessageMediaPaidMedia{ExtendedMedia: []tg.MessageExtendedMediaClass{
+		&tg.MessageExtendedMedia{Media: &tg.MessageMediaPhoto{Photo: &tg.Photo{
+			ID: 3, Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{Type: "x", W: 800, H: 600, Size: 100}},
+		}}},
+		&tg.MessageExtendedMedia{Media: video},
+	}})
+	it, err := newIter(nil, manager, [][]*tmessage.Dialog{{{
+		Peer: from.InputPeer(), Messages: []int{msg.ID},
+	}}}, Options{Dir: t.TempDir(), Template: "{{ .FileName }}", VideoQuality: 480, Include: []string{"MP4"}}, 0)
+	require.NoError(t, err)
+	it.media = mediaSelector{quality: it.opts.VideoQuality, allowAlternatives: func() bool { return true }}
+	it.Finish("0/0")
+	it.queueMessage(t.Context(), msg, from, 0)
+	require.Len(t, it.pending, 1)
+	require.True(t, it.Next(t.Context()))
+	elem := it.Value().(*iterElem)
+	require.NoError(t, elem.to.Close())
+	require.Equal(t, "0/1", elem.resumeKey)
+	require.Equal(t, 480, elem.shortEdge)
+	require.Equal(t, int64(2), elem.Location().(*tg.InputDocumentFileLocation).ID)
+	require.Equal(t, "clip_480p_2.mp4"+tempExt, filepath.Base(elem.to.Name()))
 }
 
 // TestIterDeletedMessageHandling verifies that deleted messages are handled correctly

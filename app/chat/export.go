@@ -21,7 +21,6 @@ import (
 	"go.uber.org/multierr"
 
 	"github.com/iyear/tdl/core/storage"
-	"github.com/iyear/tdl/core/tmedia"
 	"github.com/iyear/tdl/core/util/tutil"
 	"github.com/iyear/tdl/pkg/prog"
 	"github.com/iyear/tdl/pkg/texpr"
@@ -170,38 +169,32 @@ loop:
 		if !ok {
 			continue
 		}
-		// only get media messages
-		media, ok := tmedia.GetMedia(m)
-		if !ok && !opts.All {
+		env := texpr.ConvertEnvMessage(m)
+		if env.Media.Name == "" && !opts.All {
 			continue
 		}
-
-		b, err := texpr.Run(filter, texpr.ConvertEnvMessage(m))
+		match, err := texpr.Run(filter, env)
 		if err != nil {
 			return fmt.Errorf("failed to run filter: %w", err)
 		}
-		if !b.(bool) { // filtered
+		if !match.(bool) {
 			continue
 		}
 
-		fileName := ""
-		if media != nil { // #207
-			fileName = media.Name
-		}
-		t := &Message{
+		entry := &Message{
 			ID:   m.ID,
 			Type: "message",
-			File: fileName,
+			File: env.Media.Name,
 		}
 		if opts.WithContent {
-			t.Date = m.Date
-			t.Text = m.Message
+			entry.Date = m.Date
+			entry.Text = m.Message
 		}
 		if opts.Raw {
-			t.Raw = m
+			entry.Raw = m
 		}
 
-		mb, err := json.Marshal(t)
+		mb, err := json.Marshal(entry)
 		if err != nil {
 			return fmt.Errorf("failed to marshal message: %w", err)
 		}

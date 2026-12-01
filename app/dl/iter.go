@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"text/template"
 	"time"
@@ -62,7 +64,7 @@ type iter struct {
 	delay   time.Duration
 
 	mu                *sync.Mutex
-	finished          map[int]struct{}
+	finished          map[string]struct{}
 	fingerprint       string
 	seenAlbumMessages map[albumMessageKey]struct{}
 	// This param is kept for potential future use but is currently unused.
@@ -75,7 +77,8 @@ type iter struct {
 	counter        *atomic.Int64
 	skippedDeleted *atomic.Int64 // count of skipped deleted messages
 	deletedIDs     []string      // IDs of deleted messages (format: "dialogID/messageID")
-	elem           chan downloader.Elem
+	pending        []*iterElem
+	elem           *iterElem
 	err            error
 }
 
@@ -112,7 +115,7 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		delay:   delay,
 
 		mu:                &sync.Mutex{},
-		finished:          make(map[int]struct{}),
+		finished:          make(map[string]struct{}),
 		fingerprint:       fingerprint(dialogs, opts.VideoQuality),
 		seenAlbumMessages: make(map[albumMessageKey]struct{}),
 		// This param is kept for potential future use but is currently unused.
@@ -123,7 +126,6 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		counter:        atomic.NewInt64(-1),
 		skippedDeleted: atomic.NewInt64(0),
 		deletedIDs:     make([]string, 0),
-		elem:           make(chan downloader.Elem, 10), // grouped message buffer
 		err:            nil,
 	}, nil
 }
@@ -141,17 +143,23 @@ func (i *iter) Next(ctx context.Context) bool {
 		time.Sleep(i.delay)
 	}
 
-	if len(i.elem) > 0 { // there are messages(grouped) in channel that not processed
-		return true
-	}
-
 	for {
-		ok, skip := i.process(ctx)
-		if skip {
-			continue
+		if len(i.pending) == 0 {
+			ok, skip := i.process(ctx)
+			if skip {
+				continue
+			}
+			if !ok {
+				return false
+			}
 		}
 
-		return ok
+		elem := i.pending[0]
+		i.pending = i.pending[1:]
+		ok, skip := i.openMedia(elem)
+		if !skip {
+			return ok
+		}
 	}
 }
 
@@ -185,9 +193,10 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 	//
 	// Restricted to non-group mode: group mode advances logicalPos by the album
 	// size, which is only known after fetching the message, so skipping here
-	// would desync logicalPos from the saved progress.
+	// would desync logicalPos from the saved progress. Paid files have separate
+	// keys, so a partially completed paid message still reaches the API lookup.
 	if !i.opts.Group {
-		if _, ok := i.finished[startLogicalPos]; ok {
+		if _, ok := i.finished[strconv.Itoa(startLogicalPos)]; ok {
 			i.logicalPos++
 			return false, true
 		}
@@ -219,33 +228,73 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 		return i.processGrouped(ctx, message, from, startLogicalPos)
 	}
 
-	// check if finished
-	if _, ok := i.finished[startLogicalPos]; ok {
-		i.logicalPos++ // increment logical position even if skipped
-		return false, true
-	}
-
-	ret, skip = i.processSingle(ctx, message, from, startLogicalPos)
-	i.logicalPos++ // increment logical position after processing
-	return ret, skip
+	i.queueMessage(ctx, message, from, startLogicalPos)
+	i.logicalPos++
+	queued := len(i.pending) > 0
+	return queued, !queued
 }
 
-func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peers.Peer, logicalPos int) (bool, bool) {
-	item, ok := tmedia.GetMedia(message)
+func (i *iter) queueMessage(ctx context.Context, message *tg.Message, from peers.Peer, logicalPos int) {
+	attachment, _ := message.GetMedia()
+	if paid, ok := attachment.(*tg.MessageMediaPaidMedia); ok {
+		i.queuePaid(ctx, message, from, logicalPos, paid)
+		return
+	}
+
+	key := strconv.Itoa(logicalPos)
+	if _, done := i.finished[key]; done {
+		return
+	}
+	item, ok := tmedia.ExtractMedia(attachment)
 	if !ok {
 		logctx.From(ctx).Warn("Message has no media",
 			zap.Int64("dialog_id", from.ID()),
 			zap.Int("message_id", message.ID),
 		)
 
-		return false, true
+		return
 	}
 
-	selected := i.media.selectMedia(message.Media, item)
-	item = selected.Media
+	selected := i.media.selectMedia(attachment, item)
+	i.pending = append(i.pending, &iterElem{
+		resumeKey: key, from: from, fromMsg: message,
+		file: selected.Media, shortEdge: selected.shortEdge, opts: i.opts,
+	})
+}
 
+func (i *iter) queuePaid(ctx context.Context, message *tg.Message, from peers.Peer, logicalPos int,
+	paid *tg.MessageMediaPaidMedia,
+) {
+	available := false
+	for index, item := range tmedia.GetPaidMedia(paid) {
+		available = true
+		key := fmt.Sprintf("%d/%d", logicalPos, index)
+		if _, done := i.finished[key]; done {
+			continue
+		}
+		// GetPaidMedia only yields full items and preserves their original indices.
+		raw := paid.ExtendedMedia[index].(*tg.MessageExtendedMedia).Media
+		selected := i.media.selectMedia(raw, item)
+		elem := &iterElem{
+			resumeKey: key, from: from, fromMsg: message,
+			file: selected.Media, shortEdge: selected.shortEdge, opts: i.opts,
+		}
+		if len(paid.ExtendedMedia) > 1 {
+			elem.paidIndex = index + 1
+		}
+		i.pending = append(i.pending, elem)
+	}
+	if !available {
+		logctx.From(ctx).Warn("Paid message has no downloadable media",
+			zap.Int64("dialog_id", from.ID()),
+			zap.Int("message_id", message.ID),
+		)
+	}
+}
+
+func (i *iter) openMedia(elem *iterElem) (bool, bool) {
 	// process include and exclude
-	ext := filepath.Ext(item.Name)
+	ext := filepath.Ext(elem.file.Name)
 	if len(i.include) > 0 && !i.include.Contains(ext) {
 		return false, true
 	}
@@ -255,12 +304,12 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 
 	toName := bytes.Buffer{}
 	err := i.tpl.Execute(&toName, &fileTemplate{
-		DialogID:     from.ID(),
-		MessageID:    message.ID,
-		MessageDate:  int64(message.Date),
-		FileName:     item.Name,
-		FileCaption:  message.Message,
-		FileSize:     utils.Byte.FormatBinaryBytes(item.Size),
+		DialogID:     elem.from.ID(),
+		MessageID:    elem.fromMsg.ID,
+		MessageDate:  int64(elem.fromMsg.Date),
+		FileName:     elem.file.Name,
+		FileCaption:  elem.fromMsg.Message,
+		FileSize:     utils.Byte.FormatBinaryBytes(elem.file.Size),
 		DownloadDate: time.Now().Unix(),
 	})
 	if err != nil {
@@ -268,17 +317,21 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 		return false, false
 	}
 
+	name := toName.String()
+	if elem.paidIndex != 0 {
+		ext := filepath.Ext(name)
+		name = fmt.Sprintf("%s_%d%s", strings.TrimSuffix(name, ext), elem.paidIndex, ext)
+	}
 	if i.opts.SkipSame {
-		if stat, err := os.Stat(filepath.Join(i.opts.Dir, toName.String())); err == nil {
-			if fsutil.GetNameWithoutExt(toName.String()) == fsutil.GetNameWithoutExt(stat.Name()) &&
-				stat.Size() == item.Size {
+		if stat, err := os.Stat(filepath.Join(i.opts.Dir, name)); err == nil {
+			if fsutil.GetNameWithoutExt(name) == fsutil.GetNameWithoutExt(stat.Name()) &&
+				stat.Size() == elem.file.Size {
 				return false, true
 			}
 		}
 	}
 
-	filename := fmt.Sprintf("%s%s", toName.String(), tempExt)
-	path := filepath.Join(i.opts.Dir, filename)
+	path := filepath.Join(i.opts.Dir, name+tempExt)
 
 	// #113. If path contains dirs, create it. So now we support nested dirs.
 	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -292,20 +345,9 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 		return false, false
 	}
 
-	i.elem <- &iterElem{
-		id:         int(i.counter.Inc()),
-		logicalPos: logicalPos,
-
-		from:    from,
-		fromMsg: message,
-		file:    item,
-
-		to: to,
-
-		opts:      i.opts,
-		shortEdge: selected.shortEdge,
-	}
-
+	elem.id = int(i.counter.Inc())
+	elem.to = to
+	i.elem = elem
 	return true, false
 }
 
@@ -315,8 +357,6 @@ func (i *iter) processGrouped(ctx context.Context, message *tg.Message, from pee
 		i.err = errors.Wrapf(err, "resolve grouped message %d/%d", from.ID(), message.ID)
 		return false, false
 	}
-
-	hasValid := false
 
 	peerID := from.TDLibPeerID()
 	for idx, msg := range grouped {
@@ -328,46 +368,32 @@ func (i *iter) processGrouped(ctx context.Context, message *tg.Message, from pee
 		// A previously finished member also counts as seen on resume.
 		i.seenAlbumMessages[key] = struct{}{}
 
-		// check if this grouped message is already finished
-		if _, ok := i.finished[logicalPos]; ok {
-			continue
-		}
-
-		ret, skip := i.processSingle(ctx, msg, from, logicalPos)
-
-		// if processSingle encounters a fatal error (not just skip), propagate it
-		if !ret && !skip {
-			// i.err should already be set by processSingle
-			return false, false
-		}
-
-		if ret {
-			hasValid = true
-		}
+		i.queueMessage(ctx, msg, from, logicalPos)
 	}
 
 	// Keep the original positions for resume data, including duplicate members.
 	i.logicalPos += len(grouped)
 
-	return hasValid, !hasValid
+	queued := len(i.pending) > 0
+	return queued, !queued
 }
 
 func (i *iter) Value() downloader.Elem {
-	return <-i.elem
+	return i.elem
 }
 
 func (i *iter) Err() error {
 	return i.err
 }
 
-func (i *iter) SetFinished(finished map[int]struct{}) {
+func (i *iter) SetFinished(finished map[string]struct{}) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 
 	i.finished = finished
 }
 
-func (i *iter) Finished() map[int]struct{} {
+func (i *iter) Finished() map[string]struct{} {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 
@@ -378,11 +404,11 @@ func (i *iter) Fingerprint() string {
 	return i.fingerprint
 }
 
-func (i *iter) Finish(id int) {
+func (i *iter) Finish(key string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 
-	i.finished[id] = struct{}{}
+	i.finished[key] = struct{}{}
 }
 
 func (i *iter) Total() int {
