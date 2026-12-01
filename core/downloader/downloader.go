@@ -40,11 +40,12 @@ func (d *Downloader) Download(ctx context.Context, limit int) error {
 	for d.opts.Iter.Next(wgctx) {
 		elem := d.opts.Iter.Value()
 
-		wg.Go(func() (rerr error) {
+		wg.Go(func() error {
 			d.opts.Progress.OnAdd(elem)
-			defer func() { d.opts.Progress.OnDone(elem, rerr) }()
 
-			if err := d.download(wgctx, elem); err != nil {
+			err := d.download(wgctx, elem)
+			d.opts.Progress.OnDone(elem, err)
+			if err != nil {
 				// canceled by user, so we directly return error to stop all
 				if errors.Is(err, context.Canceled) {
 					return errors.Wrap(err, "download")
@@ -63,11 +64,13 @@ func (d *Downloader) Download(ctx context.Context, limit int) error {
 		})
 	}
 
+	// Wait for OnDone to record completed files before the caller saves progress.
+	waitErr := wg.Wait()
 	if err := d.opts.Iter.Err(); err != nil {
 		return errors.Wrap(err, "iter")
 	}
 
-	return wg.Wait()
+	return waitErr
 }
 
 func (d *Downloader) download(ctx context.Context, elem Elem) error {

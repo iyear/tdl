@@ -39,6 +39,17 @@ tdl dl -u https://t.me/tdl/1 -u https://t.me/tdl/2
 tdl dl -f result1.json -f result2.json
 {{< /command >}}
 
+## 付费媒体
+
+使用内置下载器下载当前 Telegram 账号已解锁的付费媒体。可以将消息链接交给 `tdl dl -u`，也可以先导出聊天，再用 `tdl dl -f` 读取 JSON 文件。
+
+{{< command >}}
+tdl chat export -c CHAT -f PaidMedia
+tdl dl -f tdl-export.json
+{{< /command >}}
+
+下载器会跳过未解锁的预览。一条付费消息含有多个媒体项时，tdl 会在扩展名前加上该文件在消息中的序号，避免同名覆盖。继续下载时，tdl 会跳过已完成的文件。
+
 ## 合并下载：
 
 {{< command >}}
