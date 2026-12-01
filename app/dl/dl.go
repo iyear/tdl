@@ -166,7 +166,9 @@ func resume(ctx context.Context, kvd storage.Storage, iter *iter, ask bool) erro
 		return nil
 	}
 
-	finished := make(map[int]struct{})
+	// Legacy JSON already stores ordinary message positions as string keys.
+	// Paid media uses an additional file index in the key.
+	finished := make(map[string]struct{})
 	if err = json.Unmarshal(b, &finished); err != nil {
 		return err
 	}
@@ -177,10 +179,10 @@ func resume(ctx context.Context, kvd storage.Storage, iter *iter, ask bool) erro
 	}
 
 	confirm := false
-	resumeStr := fmt.Sprintf("Found unfinished download, continue from '%d/%d'", len(finished), iter.Total())
+	resumeStr := fmt.Sprintf("Found unfinished download with %d completed file(s)", len(finished))
 	if ask {
 		if err = survey.AskOne(&survey.Confirm{
-			Message: color.YellowString(resumeStr + "?"),
+			Message: color.YellowString(resumeStr + ". Continue?"),
 		}, &confirm); err != nil {
 			return err
 		}

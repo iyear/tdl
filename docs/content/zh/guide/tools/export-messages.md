@@ -97,6 +97,8 @@ tdl chat export -c CHAT -f -
 tdl chat export -c CHAT -T last -i 10 -f "Views>200 && Media.Name endsWith '.zip' && Media.Size > 5*1024*1024"
 {{< /command >}}
 
+使用 `-f PaidMedia` 仅导出含有已解锁付费媒体的消息。对于付费消息，`Media` 过滤字段描述其中第一个可下载的文件。
+
 ## 包含内容
 
 附带消息内容：
