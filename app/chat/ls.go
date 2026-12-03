@@ -406,6 +406,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 		})
 		if err != nil {
 			log.Error("failed to fetch dialog batch", zap.Error(err))
+			warnf("failed to fetch dialogs, the list is incomplete: %v", err)
 			break
 		}
 
@@ -450,25 +451,31 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 
 		chatMap := make(map[int64]*tg.Chat)
 		channelMap := make(map[int64]*tg.Channel)
+		// channels the account can no longer access still carry an access hash,
+		// which is enough to build the offset peer for the next batch
+		forbiddenMap := make(map[int64]*tg.ChannelForbidden)
 		for _, c := range chats {
 			switch chat := c.(type) {
 			case *tg.Chat:
 				chatMap[chat.ID] = chat
 			case *tg.Channel:
 				channelMap[chat.ID] = chat
+			case *tg.ChannelForbidden:
+				forbiddenMap[chat.ID] = chat
 			}
 		}
 
 		entities := peer.NewEntities(userMap, chatMap, channelMap)
 
-		// Build message map for quick lookup by ID
-		messageMap := make(map[int]tg.NotEmptyMessage)
+		// Build message map for quick lookup. Channel message IDs are only
+		// unique inside their channel, so the key includes the channel ID.
+		messageMap := make(map[messageKey]tg.NotEmptyMessage)
 		for _, msg := range messages {
 			switch m := msg.(type) {
 			case *tg.Message:
-				messageMap[m.ID] = m
+				messageMap[newMessageKey(m.PeerID, m.ID)] = m
 			case *tg.MessageService:
-				messageMap[m.ID] = m
+				messageMap[newMessageKey(m.PeerID, m.ID)] = m
 			}
 		}
 
@@ -519,7 +526,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 			}
 
 			// Get the last message for this dialog from message map
-			lastMsg := messageMap[dialog.TopMessage]
+			lastMsg := messageMap[newMessageKey(dialog.Peer, dialog.TopMessage)]
 
 			// Successfully processed this dialog
 			allElems = append(allElems, dialogs.Elem{
@@ -537,7 +544,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 			if ok {
 				// Get the message date from message map
 				var msgDate int
-				if lastMsg, found := messageMap[lastDialog.TopMessage]; found {
+				if lastMsg, found := messageMap[newMessageKey(lastDialog.Peer, lastDialog.TopMessage)]; found {
 					msgDate = lastMsg.GetDate()
 				}
 
@@ -557,7 +564,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 						// Can't continue pagination without access hash
 						log.Error("failed to get user for offset, stopping pagination",
 							zap.Int64("user_id", peerType.UserID))
-						color.Red("Error: failed to get user for offset, stopping pagination. User ID: %d", peerType.UserID)
+						warnf("failed to get user for offset, the list is incomplete. User ID: %d", peerType.UserID)
 						return allElems, skipped
 					}
 				case *tg.PeerChat:
@@ -568,11 +575,16 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 							ChannelID:  peerType.ChannelID,
 							AccessHash: channel.AccessHash,
 						}
+					} else if forbidden, ok := forbiddenMap[peerType.ChannelID]; ok {
+						offsetPeer = &tg.InputPeerChannel{
+							ChannelID:  peerType.ChannelID,
+							AccessHash: forbidden.AccessHash,
+						}
 					} else {
 						// Can't continue pagination without access hash
 						log.Error("failed to get channel for offset, stopping pagination",
 							zap.Int64("channel_id", peerType.ChannelID))
-						color.Red("Error: failed to get channel for offset, stopping pagination. Channel ID: %d", peerType.ChannelID)
+						warnf("failed to get channel for offset, the list is incomplete. Channel ID: %d", peerType.ChannelID)
 						return allElems, skipped
 					}
 				}
@@ -588,4 +600,23 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 	}
 
 	return allElems, skipped
+}
+
+// warnf prints a warning to stderr, so stdout stays valid for -o json.
+func warnf(format string, args ...any) {
+	_, _ = color.New(color.FgRed).Fprintf(color.Error, "Error: "+format+"\n", args...)
+}
+
+// messageKey identifies a message inside a dialog batch. Channel message IDs
+// are per channel, other message IDs are per account.
+type messageKey struct {
+	channelID int64
+	id        int
+}
+
+func newMessageKey(peerClass tg.PeerClass, id int) messageKey {
+	if c, ok := peerClass.(*tg.PeerChannel); ok {
+		return messageKey{channelID: c.ChannelID, id: id}
+	}
+	return messageKey{id: id}
 }
