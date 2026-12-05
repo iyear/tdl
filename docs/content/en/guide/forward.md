@@ -166,6 +166,10 @@ func main() {
 tdl forward --from tdl-export.json --edit edit.txt
 {{< /command >}}
 
+## Resume an Interrupted Run
+
+If you stop a forwarding run with Ctrl+C, rerun the same command to resume or restart. When saved progress is available, `tdl` prompts you to choose. Use `--continue` to skip messages already sent in that run, or `--restart` to start over. Both flags bypass the prompt and cannot be used together. Dry runs do not use or change saved progress.
+
 ## Dry Run
 
 Print the progress without actually sending messages, which is useful for message routing debugging.
