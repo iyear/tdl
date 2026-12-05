@@ -120,16 +120,23 @@ tdl dl -u https://t.me/tdl/1 --takeout
 {{< hint warning >}}
 扩展名仅与文件名匹配，而不是 MIME 类型。因此，这可能不会按预期工作。
 
-白名单和黑名单不能同时使用。
+`-i`（`--include`）、`--include-ignore-case` 和 `-e`（`--exclude`）只能选择其中一个。
 {{< /hint >}}
 
-白名单：只下载扩展名为 `.jpg` `.png` 的文件
+只下载扩展名为 `.jpg` 或 `.png` 的文件。`-i` 区分大小写。
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -i jpg,png
 {{< /command >}}
 
-黑名单：下载除了扩展名为 `.mp4` `.flv` 的所有文件
+如果要忽略扩展名的大小写，请使用 `--include-ignore-case`。以下命令可以匹配
+`.mp4`、`.MP4` 和 `.Mp4`：
+
+{{< command >}}
+tdl dl -u https://t.me/tdl/1 --include-ignore-case mp4
+{{< /command >}}
+
+排除扩展名为 `.mp4` 或 `.flv` 的文件。`-e` 区分大小写。
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -e mp4,flv
