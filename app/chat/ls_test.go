@@ -17,7 +17,11 @@ type dialogsInvoker struct {
 func (d *dialogsInvoker) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
 	d.requests = append(d.requests, input.(*tg.MessagesGetDialogsRequest))
 	box := output.(*tg.MessagesDialogsBox)
-	box.Dialogs = d.replies[len(d.requests)-1]
+	reply := len(d.requests) - 1
+	if reply >= len(d.replies) {
+		reply = len(d.replies) - 1 // keep answering with the last page
+	}
+	box.Dialogs = d.replies[reply]
 	return nil
 }
 
@@ -33,7 +37,11 @@ func TestFetchDialogsContinuesPastForbiddenChannel(t *testing.T) {
 	for id := int64(1); id <= 100; id++ {
 		d, m := channelDialog(id, int(id))
 		first.Dialogs = append(first.Dialogs, d)
-		first.Messages = append(first.Messages, m)
+		// the forbidden channel's top message is unreadable, so it is not in
+		// the batch: the offset must come from the last dialog that has one
+		if id != forbiddenID {
+			first.Messages = append(first.Messages, m)
+		}
 		if id == forbiddenID {
 			first.Chats = append(first.Chats, &tg.ChannelForbidden{ID: id, AccessHash: forbiddenHash})
 		} else {
@@ -52,9 +60,30 @@ func TestFetchDialogsContinuesPastForbiddenChannel(t *testing.T) {
 	elems, skipped := fetchDialogsWithErrorHandling(context.Background(), tg.NewClient(inv))
 
 	require.Len(t, inv.requests, 2, "pagination must continue after the forbidden channel")
-	require.Equal(t, &tg.InputPeerChannel{ChannelID: forbiddenID, AccessHash: forbiddenHash}, inv.requests[1].OffsetPeer)
+	// the forbidden channel has no top message in the batch, so the offset
+	// comes from the previous dialog (channel 99), never a zero date
+	require.NotZero(t, inv.requests[1].OffsetDate)
+	require.Equal(t, &tg.InputPeerChannel{ChannelID: 99, AccessHash: 99}, inv.requests[1].OffsetPeer)
 	require.Equal(t, 1, skipped)
 	require.Len(t, elems, 100)
+}
+
+func TestFetchDialogsStopsOnRepeatedPage(t *testing.T) {
+	first := &tg.MessagesDialogsSlice{}
+	for id := int64(1); id <= 100; id++ {
+		d, m := channelDialog(id, int(id))
+		first.Dialogs = append(first.Dialogs, d)
+		first.Messages = append(first.Messages, m)
+		first.Chats = append(first.Chats, &tg.Channel{ID: id, AccessHash: id})
+	}
+
+	// every request returns the same full page
+	inv := &dialogsInvoker{replies: []*tg.MessagesDialogsSlice{first}}
+	elems, skipped := fetchDialogsWithErrorHandling(context.Background(), tg.NewClient(inv))
+
+	require.Len(t, inv.requests, 2, "a batch with no new dialog must stop pagination")
+	require.Zero(t, skipped)
+	require.Len(t, elems, 100, "dialogs from the repeated page are listed once")
 }
 
 func TestMessageKeySeparatesChannels(t *testing.T) {

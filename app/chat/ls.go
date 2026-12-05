@@ -480,6 +480,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 		}
 
 		// Process each dialog in this batch
+		batchAdded := 0
 		for _, d := range dialogsSlice {
 			dialog, ok := d.(*tg.Dialog)
 			if !ok {
@@ -535,60 +536,45 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 				Dialog:   dialog,
 				Last:     lastMsg,
 			})
+			batchAdded++
 		}
 
-		// Update offset for next batch using the last dialog in dialogsSlice
-		// (regardless of whether it was successfully processed or skipped)
-		if len(dialogsSlice) > 0 {
-			lastDialog, ok := dialogsSlice[len(dialogsSlice)-1].(*tg.Dialog)
-			if ok {
-				// Get the message date from message map
-				var msgDate int
-				if lastMsg, found := messageMap[newMessageKey(lastDialog.Peer, lastDialog.TopMessage)]; found {
-					msgDate = lastMsg.GetDate()
-				}
+		// Stop if this batch added no new dialog (e.g. the server returned a
+		// page we have already seen), otherwise the loop never ends.
+		if batchAdded == 0 {
+			log.Warn("dialog batch added no new dialogs, stopping pagination",
+				zap.Int("batch", len(dialogsSlice)))
+			warnf("a dialog batch returned no new dialogs, the list may be incomplete")
+			break
+		}
 
-				offsetDate = msgDate
-				offsetID = lastDialog.TopMessage
-
-				// Set offset peer based on dialog peer type
-				// Try to get access hash from entities if available
-				switch peerType := lastDialog.Peer.(type) {
-				case *tg.PeerUser:
-					if user, ok := entities.User(peerType.UserID); ok {
-						offsetPeer = &tg.InputPeerUser{
-							UserID:     peerType.UserID,
-							AccessHash: user.AccessHash,
-						}
-					} else {
-						// Can't continue pagination without access hash
-						log.Error("failed to get user for offset, stopping pagination",
-							zap.Int64("user_id", peerType.UserID))
-						warnf("failed to get user for offset, the list is incomplete. User ID: %d", peerType.UserID)
-						return allElems, skipped
-					}
-				case *tg.PeerChat:
-					offsetPeer = &tg.InputPeerChat{ChatID: peerType.ChatID}
-				case *tg.PeerChannel:
-					if channel, ok := entities.Channel(peerType.ChannelID); ok {
-						offsetPeer = &tg.InputPeerChannel{
-							ChannelID:  peerType.ChannelID,
-							AccessHash: channel.AccessHash,
-						}
-					} else if forbidden, ok := forbiddenMap[peerType.ChannelID]; ok {
-						offsetPeer = &tg.InputPeerChannel{
-							ChannelID:  peerType.ChannelID,
-							AccessHash: forbidden.AccessHash,
-						}
-					} else {
-						// Can't continue pagination without access hash
-						log.Error("failed to get channel for offset, stopping pagination",
-							zap.Int64("channel_id", peerType.ChannelID))
-						warnf("failed to get channel for offset, the list is incomplete. Channel ID: %d", peerType.ChannelID)
-						return allElems, skipped
-					}
-				}
+		// Update the offset for the next batch from the last dialog that has
+		// its top message, like Telethon does. A dialog whose top message is
+		// missing from the batch (e.g. a forbidden channel we can no longer
+		// read) must not reset the offset to zero, or the next request
+		// returns the first page again and the loop never ends.
+		for i := len(dialogsSlice) - 1; i >= 0; i-- {
+			dlg, ok := dialogsSlice[i].(*tg.Dialog)
+			if !ok {
+				continue
 			}
+
+			lastMsg, found := messageMap[newMessageKey(dlg.Peer, dlg.TopMessage)]
+			if !found {
+				continue
+			}
+
+			peer, err := offsetPeerFor(entities, forbiddenMap, dlg.Peer)
+			if err != nil {
+				log.Warn("skipping offset candidate, cannot build offset peer",
+					zap.Error(err))
+				continue
+			}
+
+			offsetDate = lastMsg.GetDate()
+			offsetID = dlg.TopMessage
+			offsetPeer = peer
+			break
 		}
 
 		// Check if we've fetched all dialogs
@@ -600,6 +586,32 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 	}
 
 	return allElems, skipped
+}
+
+// offsetPeerFor builds the pagination offset peer for a dialog peer. Channels
+// the account can no longer access still carry an access hash on
+// ChannelForbidden, which is enough for the offset peer.
+func offsetPeerFor(entities peer.Entities, forbidden map[int64]*tg.ChannelForbidden, p tg.PeerClass) (tg.InputPeerClass, error) {
+	switch t := p.(type) {
+	case *tg.PeerUser:
+		user, ok := entities.User(t.UserID)
+		if !ok {
+			return nil, errors.Errorf("no user %d in entities", t.UserID)
+		}
+		return &tg.InputPeerUser{UserID: t.UserID, AccessHash: user.AccessHash}, nil
+	case *tg.PeerChat:
+		return &tg.InputPeerChat{ChatID: t.ChatID}, nil
+	case *tg.PeerChannel:
+		if channel, ok := entities.Channel(t.ChannelID); ok {
+			return &tg.InputPeerChannel{ChannelID: t.ChannelID, AccessHash: channel.AccessHash}, nil
+		}
+		if f, ok := forbidden[t.ChannelID]; ok {
+			return &tg.InputPeerChannel{ChannelID: t.ChannelID, AccessHash: f.AccessHash}, nil
+		}
+		return nil, errors.Errorf("no channel %d in entities", t.ChannelID)
+	default:
+		return nil, errors.Errorf("unexpected peer type %T", p)
+	}
 }
 
 // warnf prints a warning to stderr, so stdout stays valid for -o json.
