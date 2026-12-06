@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"text/template"
 	"time"
@@ -87,8 +88,12 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		return nil, errors.Errorf("you must specify at least one message")
 	}
 
-	// include and exclude
 	includeMap := filterMap.New(opts.Include, fsutil.AddPrefixDot)
+	if len(opts.IncludeIgnoreCase) > 0 {
+		includeMap = filterMap.New(opts.IncludeIgnoreCase, func(ext string) string {
+			return strings.ToLower(fsutil.AddPrefixDot(ext))
+		})
+	}
 	excludeMap := filterMap.New(opts.Exclude, fsutil.AddPrefixDot)
 
 	// to keep fingerprint stable
@@ -235,7 +240,11 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 
 	// process include and exclude
 	ext := filepath.Ext(item.Name)
-	if _, ok = i.include[ext]; len(i.include) > 0 && !ok {
+	includeExt := ext
+	if len(i.opts.IncludeIgnoreCase) > 0 {
+		includeExt = strings.ToLower(ext)
+	}
+	if _, ok = i.include[includeExt]; len(i.include) > 0 && !ok {
 		return false, true
 	}
 	if _, ok = i.exclude[ext]; len(i.exclude) > 0 && ok {

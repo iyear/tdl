@@ -2,13 +2,74 @@ package dl
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gotd/td/telegram/peers"
+	"github.com/gotd/td/tg"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/iyear/tdl/pkg/tmessage"
 )
+
+func TestIterExtensionFilters(t *testing.T) {
+	tests := []struct {
+		name              string
+		filename          string
+		include           []string
+		includeIgnoreCase []string
+		exclude           []string
+		wantSkip          bool
+	}{
+		{name: "include uppercase extension", filename: "video.MP4", includeIgnoreCase: []string{"mp4"}},
+		{name: "include mixed-case extension from list", filename: "video.Mp4", includeIgnoreCase: []string{"mp3", "mp4"}},
+		{name: "include uppercase filter with dot", filename: "video.mp4", includeIgnoreCase: []string{".MP4"}},
+		{name: "skip extension outside case-insensitive list", filename: "video.webm", includeIgnoreCase: []string{"mp4"}, wantSkip: true},
+		{name: "include remains case-sensitive", filename: "video.MP4", include: []string{"mp4"}, wantSkip: true},
+		{name: "include accepts exact case", filename: "video.MP4", include: []string{"MP4"}},
+		{name: "exclude remains case-sensitive", filename: "video.MP4", exclude: []string{"mp4"}},
+		{name: "exclude skips exact case", filename: "video.MP4", exclude: []string{"MP4"}, wantSkip: true},
+	}
+
+	manager := &peers.Manager{}
+	from := manager.Chat(&tg.Chat{ID: 1})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := &tg.Message{ID: 100}
+			msg.SetMedia(&tg.MessageMediaDocument{
+				Document: &tg.Document{
+					Attributes: []tg.DocumentAttributeClass{
+						&tg.DocumentAttributeFilename{FileName: tt.filename},
+					},
+				},
+			})
+
+			it, err := newIter(nil, manager, [][]*tmessage.Dialog{{{
+				Peer: from.InputPeer(), Messages: []int{msg.ID},
+			}}}, Options{
+				Include:           tt.include,
+				IncludeIgnoreCase: tt.includeIgnoreCase,
+				Exclude:           tt.exclude,
+				Dir:               t.TempDir(),
+				Template:          "{{ .FileName }}",
+			}, 0)
+			require.NoError(t, err)
+
+			ok, skip := it.processSingle(context.Background(), msg, from, 0)
+			require.NoError(t, it.Err())
+			require.Equal(t, tt.wantSkip, skip)
+			require.Equal(t, !tt.wantSkip, ok)
+			if ok {
+				elem := it.Value().(*iterElem)
+				require.NoError(t, elem.to.Close())
+				assert.Equal(t, tt.filename+tempExt, filepath.Base(elem.to.Name()))
+			}
+		})
+	}
+}
 
 // TestIterDeletedMessageHandling verifies that deleted messages are handled correctly
 // without causing the program to crash. This test simulates the scenario where GetSingleMessage

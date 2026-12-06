@@ -125,16 +125,23 @@ Download files with extension filters:
 {{< hint warning >}}
 The extension is only matched with the file name, not the MIME type. So it may not work as expected.
 
-Whitelist and blacklist can not be used at the same time.
+Use only one of `-i` (`--include`), `--include-ignore-case`, or `-e` (`--exclude`) at a time.
 {{< /hint >}}
 
-Whitelist: Only download files with `.jpg` `.png` extension
+Include files with `.jpg` or `.png` extensions. `-i` matches the exact case.
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -i jpg,png
 {{< /command >}}
 
-Blacklist: Download all files except `.mp4` `.flv` extension
+To include files regardless of extension case, use `--include-ignore-case`. The following command
+matches `.mp4`, `.MP4`, and `.Mp4`:
+
+{{< command >}}
+tdl dl -u https://t.me/tdl/1 --include-ignore-case mp4
+{{< /command >}}
+
+Exclude files with `.mp4` or `.flv` extensions. `-e` matches the exact case.
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -e mp4,flv
