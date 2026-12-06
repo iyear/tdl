@@ -53,7 +53,7 @@ func TestFetchDialogsContinuesPastForbiddenChannel(t *testing.T) {
 	second := &tg.MessagesDialogsSlice{
 		Dialogs:  []tg.DialogClass{d},
 		Messages: []tg.MessageClass{m},
-		Chats:    []tg.ChatClass{&tg.Channel{ID: 101, AccessHash: 101}},
+		Chats:    []tg.ChatClass{&tg.ChannelForbidden{ID: 101, AccessHash: 101}},
 	}
 
 	inv := &dialogsInvoker{replies: []*tg.MessagesDialogsSlice{first, second}}
@@ -64,6 +64,42 @@ func TestFetchDialogsContinuesPastForbiddenChannel(t *testing.T) {
 	// comes from the previous dialog (channel 99), never a zero date
 	require.NotZero(t, inv.requests[1].OffsetDate)
 	require.Equal(t, &tg.InputPeerChannel{ChannelID: 99, AccessHash: 99}, inv.requests[1].OffsetPeer)
+	// the last page only has a forbidden channel: the short page ends
+	// pagination quietly, without a false "list may be incomplete" warning
+	require.Equal(t, 2, skipped)
+	require.Len(t, elems, 99)
+}
+
+func TestFetchDialogsOffsetsFromForbiddenChannel(t *testing.T) {
+	const forbiddenID, forbiddenHash = int64(100), int64(4242)
+
+	// the last dialog of the page is a forbidden channel, but this time its
+	// top message is in the batch: the offset for the next page must come
+	// from that forbidden channel, through the access hash it still carries
+	first := &tg.MessagesDialogsSlice{}
+	for id := int64(1); id <= 100; id++ {
+		d, m := channelDialog(id, int(id))
+		first.Dialogs = append(first.Dialogs, d)
+		first.Messages = append(first.Messages, m)
+		if id == forbiddenID {
+			first.Chats = append(first.Chats, &tg.ChannelForbidden{ID: id, AccessHash: forbiddenHash})
+		} else {
+			first.Chats = append(first.Chats, &tg.Channel{ID: id, AccessHash: id})
+		}
+	}
+
+	d, m := channelDialog(101, 101)
+	second := &tg.MessagesDialogsSlice{
+		Dialogs:  []tg.DialogClass{d},
+		Messages: []tg.MessageClass{m},
+		Chats:    []tg.ChatClass{&tg.Channel{ID: 101, AccessHash: 101}},
+	}
+
+	inv := &dialogsInvoker{replies: []*tg.MessagesDialogsSlice{first, second}}
+	elems, skipped := fetchDialogsWithErrorHandling(context.Background(), tg.NewClient(inv))
+
+	require.Len(t, inv.requests, 2)
+	require.Equal(t, &tg.InputPeerChannel{ChannelID: forbiddenID, AccessHash: forbiddenHash}, inv.requests[1].OffsetPeer)
 	require.Equal(t, 1, skipped)
 	require.Len(t, elems, 100)
 }

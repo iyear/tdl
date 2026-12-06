@@ -480,7 +480,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 		}
 
 		// Process each dialog in this batch
-		batchAdded := 0
+		batchNew := 0
 		for _, d := range dialogsSlice {
 			dialog, ok := d.(*tg.Dialog)
 			if !ok {
@@ -507,6 +507,7 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 				continue
 			}
 			seen[peerID] = true
+			batchNew++
 
 			// Try to extract the peer - THIS IS WHERE THE ORIGINAL ERROR OCCURS
 			// In gotd's query/dialogs iterator, it calls ExtractPeer without error handling,
@@ -536,12 +537,18 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 				Dialog:   dialog,
 				Last:     lastMsg,
 			})
-			batchAdded++
 		}
 
-		// Stop if this batch added no new dialog (e.g. the server returned a
-		// page we have already seen), otherwise the loop never ends.
-		if batchAdded == 0 {
+		// Check if we've fetched all dialogs. A short page means the end, even
+		// when every dialog on it was skipped (e.g. forbidden channels): the
+		// list is complete, so this must not warn about incompleteness.
+		if len(dialogsSlice) < batchSize {
+			break
+		}
+
+		// Stop if this full batch added no new dialog (e.g. the server returned
+		// a page we have already seen), otherwise the loop never ends.
+		if batchNew == 0 {
 			log.Warn("dialog batch added no new dialogs, stopping pagination",
 				zap.Int("batch", len(dialogsSlice)))
 			warnf("a dialog batch returned no new dialogs, the list may be incomplete")
@@ -577,12 +584,6 @@ func fetchDialogsWithErrorHandling(ctx context.Context, api *tg.Client) ([]dialo
 			break
 		}
 
-		// Check if we've fetched all dialogs
-		// Continue fetching if we got a full batch (there might be more)
-		if len(dialogsSlice) < batchSize {
-			// Got less than requested, we've reached the end
-			break
-		}
 	}
 
 	return allElems, skipped
