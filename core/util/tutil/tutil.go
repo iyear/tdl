@@ -224,7 +224,7 @@ func GetGroupedMessages(ctx context.Context, c *tg.Client, peer tg.InputPeerClas
 		BatchSize(batchSize).Iter()
 
 	messages := make([]*tg.Message, 0, batchSize)
-	for i := 0; it.Next(ctx) && i < batchSize; i++ {
+	for i := 0; i < batchSize && it.Next(ctx); i++ {
 		m, ok := it.Value().Msg.(*tg.Message)
 		if !ok {
 			continue
@@ -244,6 +244,9 @@ func GetGroupedMessages(ctx context.Context, c *tg.Client, peer tg.InputPeerClas
 		} else {
 			messages = append(messages, m)
 		}
+	}
+	if err := it.Err(); err != nil {
+		return nil, errors.Wrap(err, "get grouped messages")
 	}
 
 	// reverse messages from oldest to latest, so we can forward them in order
