@@ -69,6 +69,8 @@ func (f *Forwarder) Forward(ctx context.Context) error {
 		if _, ok := elem.Msg().GetGroupedID(); ok && elem.AsGrouped() {
 			grouped, err := tutil.GetGroupedMessages(ctx, f.opts.Pool.Default(ctx), elem.From().InputPeer(), elem.Msg())
 			if err != nil {
+				f.opts.Progress.OnAdd(elem)
+				f.opts.Progress.OnDone(elem, err)
 				continue
 			}
 

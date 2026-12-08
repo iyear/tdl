@@ -105,12 +105,12 @@ func loadProgress(ctx context.Context, kvd storage.Storage, key string, opts Opt
 	return finished, nil
 }
 
-func saveProgress(ctx context.Context, kvd storage.Storage, key string, finished sentMessages, dialogs []*tmessage.Dialog) error {
+func finishProgress(ctx context.Context, kvd storage.Storage, key string, finished sentMessages, runErr error) error {
+	if runErr == nil {
+		return clearProgress(ctx, kvd, key)
+	}
 	if len(finished) == 0 {
 		return nil
-	}
-	if finished.countCompleted(dialogs) == totalMessages(dialogs) {
-		return clearProgress(ctx, kvd, key)
 	}
 	data, err := json.Marshal(finished)
 	if err != nil {

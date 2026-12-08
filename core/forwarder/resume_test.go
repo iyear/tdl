@@ -94,6 +94,31 @@ func TestPartialAlbumRecordsOnlySentMedia(t *testing.T) {
 	}
 }
 
+func TestAlbumLookupFailureIsReported(t *testing.T) {
+	lookupErr := errors.New("history unavailable")
+	msg := &tg.Message{ID: 1}
+	msg.SetGroupedID(42)
+	elem := albumElem{msg: msg}
+	progress := &albumLookupProgress{}
+	fw := New(Options{
+		Iter:     &albumIter{elem: elem},
+		Progress: progress,
+		Pool: albumPool{client: tg.NewClient(albumInvoker(func(req bin.Encoder) error {
+			if _, ok := req.(*tg.MessagesGetHistoryRequest); !ok {
+				t.Fatalf("unexpected request %T", req)
+			}
+			return lookupErr
+		}))},
+		OnSent: func(peers.Peer, []int, bool) { t.Error("recorded an album that was not sent") },
+	})
+	if err := fw.Forward(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if progress.added != elem || progress.done != elem || !errors.Is(progress.err, lookupErr) {
+		t.Fatalf("progress = %+v; want failed tracker for message %d", progress, msg.ID)
+	}
+}
+
 type albumElem struct {
 	Elem
 	msg  *tg.Message
@@ -104,6 +129,7 @@ func (e albumElem) Msg() *tg.Message { return e.msg }
 func (e albumElem) Mode() Mode       { return e.mode }
 func (albumElem) AsSilent() bool     { return false }
 func (albumElem) AsDryRun() bool     { return false }
+func (albumElem) AsGrouped() bool    { return true }
 func (albumElem) Thread() int        { return 0 }
 func (albumElem) From() peers.Peer   { return albumPeer{id: 1} }
 func (albumElem) To() peers.Peer     { return albumPeer{id: 2} }
@@ -135,3 +161,30 @@ type albumProgress struct{ Progress }
 
 func (albumProgress) OnAdd(Elem)         {}
 func (albumProgress) OnDone(Elem, error) {}
+
+type albumIter struct {
+	elem Elem
+	read bool
+}
+
+func (i *albumIter) Next(context.Context) bool {
+	if i.read {
+		return false
+	}
+	i.read = true
+	return true
+}
+
+func (i *albumIter) Value() Elem { return i.elem }
+func (*albumIter) Err() error    { return nil }
+
+type albumLookupProgress struct {
+	albumProgress
+	added, done Elem
+	err         error
+}
+
+func (p *albumLookupProgress) OnAdd(elem Elem) { p.added = elem }
+func (p *albumLookupProgress) OnDone(elem Elem, err error) {
+	p.done, p.err = elem, err
+}

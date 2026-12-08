@@ -110,7 +110,7 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 		total -= finished.countCompleted(dialogs)
 
 		defer func() {
-			multierr.AppendInto(&rerr, saveProgress(context.WithoutCancel(ctx), kvd, checkpointKey, finished, dialogs))
+			multierr.AppendInto(&rerr, finishProgress(context.WithoutCancel(ctx), kvd, checkpointKey, finished, rerr))
 		}()
 	}
 

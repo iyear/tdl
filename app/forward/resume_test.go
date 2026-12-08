@@ -29,7 +29,7 @@ func TestForwardResumeProgress(t *testing.T) {
 	key := forwardResumeKey(opts, &tg.InputPeerChat{ChatID: 89})
 
 	finished := sentMessages{peerKey(peer): {1: true}}
-	require.NoError(t, saveProgress(ctx, kvd, key, finished, dialogs))
+	require.NoError(t, finishProgress(ctx, kvd, key, finished, context.Canceled))
 
 	otherKey := forwardResumeKey(opts, &tg.InputPeerChat{ChatID: 90})
 	other, err := loadProgress(ctx, kvd, otherKey, Options{})
@@ -40,14 +40,16 @@ func TestForwardResumeProgress(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, finished, resumed)
 
-	// A fully completed run leaves no progress to resume.
-	resumed[peerKey(peer)][2] = true
-	require.NoError(t, saveProgress(ctx, kvd, key, resumed, dialogs))
+	// A run that returns nil clears progress even if an individual message failed.
+	require.NoError(t, finishProgress(ctx, kvd, key, resumed, nil))
 	_, err = kvd.Get(ctx, key)
 	require.ErrorIs(t, err, storage.ErrNotFound)
+	resumed, err = loadProgress(ctx, kvd, key, Options{})
+	require.NoError(t, err)
+	require.Empty(t, resumed)
 
 	// Restart clears the old checkpoint before attempting any sends.
-	require.NoError(t, saveProgress(ctx, kvd, key, finished, dialogs))
+	require.NoError(t, finishProgress(ctx, kvd, key, finished, context.Canceled))
 	restarted, err := loadProgress(ctx, kvd, key, Options{Restart: true})
 	require.NoError(t, err)
 	require.Empty(t, restarted)
