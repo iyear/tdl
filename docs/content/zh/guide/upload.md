@@ -161,18 +161,18 @@ tdl up -p /path/to/file --caption caption.txt
 使用扩展名过滤器上传文件：
 
 {{< hint warning >}}
-扩展名仅与文件名匹配，而不是 MIME 类型。因此，这可能不会按预期工作。
+这两个过滤器都按文件名扩展名匹配，不区分大小写，也不检查 MIME 类型。
 
-白名单和黑名单不能同时使用。
+`-i`（`--include`）和 `-e`（`--exclude`）不能同时使用。
 {{< /hint >}}
 
-白名单：只上传扩展名为 `.jpg` `.png` 的文件
+只上传扩展名为 `.jpg` 或 `.png` 的文件，包括 `.JPG` 和 `.PNG`：
 
 {{< command >}}
 tdl up -p /path/to/file -p /path/to/dir -i jpg,png
 {{< /command >}}
 
-黑名单：上传除了扩展名为 `.mp4` `.flv` 的所有文件
+排除扩展名为 `.mp4` 或 `.flv` 的文件：
 
 {{< command >}}
 tdl up -p /path/to/file -p /path/to/dir -e mp4 -e flv
