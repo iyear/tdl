@@ -12,6 +12,7 @@ import (
 	"github.com/go-faster/errors"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/peers"
+	"github.com/gotd/td/tg"
 	pw "github.com/jedib0t/go-pretty/v6/progress"
 	"github.com/spf13/viper"
 	"go.uber.org/multierr"
@@ -37,6 +38,8 @@ type Options struct {
 	DryRun bool
 	Single bool
 	Desc   bool
+
+	Continue, Restart bool
 }
 
 func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Options) (rerr error) {
@@ -68,7 +71,7 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 
 	manager := peers.Options{Storage: storage.NewPeers(kvd)}.Build(pool.Default(ctx))
 
-	to, err := resolveDest(ctx, manager, opts.To)
+	to, target, err := resolveDest(ctx, manager, opts.To)
 	if err != nil {
 		return errors.Wrap(err, "resolve dest peer")
 	}
@@ -78,34 +81,52 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 		return errors.Wrap(err, "resolve edit")
 	}
 
+	total := totalMessages(dialogs)
+	iterOpts := iterOptions{
+		manager: manager,
+		pool:    pool,
+		to:      to,
+		edit:    edit,
+		dialogs: dialogs,
+		mode:    opts.Mode,
+		silent:  opts.Silent,
+		dryRun:  opts.DryRun,
+		grouped: !opts.Single,
+		delay:   viper.GetDuration(consts.FlagDelay),
+	}
+	fwOpts := forwarder.Options{
+		Pool:    pool,
+		Threads: viper.GetInt(consts.FlagThreads),
+	}
+	if !opts.DryRun && total > 0 {
+		checkpointKey := forwardResumeKey(iterOpts, target)
+		finished, err := loadProgress(ctx, kvd, checkpointKey, opts)
+		if err != nil {
+			return err
+		}
+		iterOpts.finished = finished
+		fwOpts.WasSent = finished.wasSent
+		fwOpts.OnSent = finished.record
+		total -= finished.countCompleted(dialogs)
+
+		defer func() {
+			multierr.AppendInto(&rerr, finishProgress(context.WithoutCancel(ctx), kvd, checkpointKey, finished, rerr))
+		}()
+	}
+
 	fwProgress := prog.New(pw.FormatNumber)
-	fwProgress.SetNumTrackersExpected(totalMessages(dialogs))
+	fwProgress.SetNumTrackersExpected(total)
 	if !viper.GetBool(consts.FlagDisableProgressPS) {
 		prog.EnablePS(ctx, fwProgress)
 	}
 
-	fw := forwarder.New(forwarder.Options{
-		Pool: pool,
-		Iter: newIter(iterOptions{
-			manager: manager,
-			pool:    pool,
-			to:      to,
-			edit:    edit,
-			dialogs: dialogs,
-			mode:    opts.Mode,
-			silent:  opts.Silent,
-			dryRun:  opts.DryRun,
-			grouped: !opts.Single,
-			delay:   viper.GetDuration(consts.FlagDelay),
-		}),
-		Progress: newProgress(fwProgress),
-		Threads:  viper.GetInt(consts.FlagThreads),
-	})
+	fwOpts.Iter = newIter(iterOpts)
+	fwOpts.Progress = newProgress(fwProgress)
 
 	go fwProgress.Render()
 	defer prog.Wait(ctx, fwProgress)
 
-	return fw.Forward(ctx)
+	return forwarder.New(fwOpts).Forward(ctx)
 }
 
 func collectDialogs(ctx context.Context, input []string, desc bool) ([]*tmessage.Dialog, error) {
@@ -144,31 +165,32 @@ func collectDialogs(ctx context.Context, input []string, desc bool) ([]*tmessage
 	return dialogs, nil
 }
 
-// resolveDest parses the input string and returns a vm.Program. It can be a CHAT, a text or a file based on expression engine.
-func resolveDest(ctx context.Context, manager *peers.Manager, input string) (*vm.Program, error) {
-	compile := func(i string) (*vm.Program, error) {
+// resolveDest compiles the destination and returns the resolved peer for a direct CHAT argument.
+func resolveDest(ctx context.Context, manager *peers.Manager, input string) (*vm.Program, tg.InputPeerClass, error) {
+	compile := func(i string, peer tg.InputPeerClass) (*vm.Program, tg.InputPeerClass, error) {
 		// we pass empty peer and message to enable type checking
-		return expr.Compile(i, expr.Env(exprEnv(nil, nil)))
+		program, err := expr.Compile(i, expr.Env(exprEnv(nil, nil)))
+		return program, peer, err
 	}
 
 	// default
 	if input == "" {
-		return compile(`""`)
+		return compile(`""`, nil)
 	}
 
 	// file
 	if exp, err := os.ReadFile(input); err == nil {
-		return compile(string(exp))
+		return compile(string(exp), nil)
 	}
 
 	// chat
-	if _, err := tutil.GetInputPeer(ctx, manager, input); err == nil {
+	if peer, err := tutil.GetInputPeer(ctx, manager, input); err == nil {
 		// convert to const string
-		return compile(fmt.Sprintf(`"%s"`, input))
+		return compile(fmt.Sprintf(`"%s"`, input), peer.InputPeer())
 	}
 
 	// text
-	return compile(input)
+	return compile(input, nil)
 }
 
 // resolveEdit returns nil if input is empty, otherwise it returns a vm.Program. It can be a text or a file based on expression engine.

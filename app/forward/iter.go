@@ -21,16 +21,17 @@ import (
 )
 
 type iterOptions struct {
-	manager *peers.Manager
-	pool    dcpool.Pool
-	to      *vm.Program
-	edit    *vm.Program
-	dialogs []*tmessage.Dialog
-	mode    forwarder.Mode
-	silent  bool
-	dryRun  bool
-	grouped bool
-	delay   time.Duration
+	manager  *peers.Manager
+	pool     dcpool.Pool
+	to       *vm.Program
+	edit     *vm.Program
+	dialogs  []*tmessage.Dialog
+	mode     forwarder.Mode
+	silent   bool
+	dryRun   bool
+	grouped  bool
+	delay    time.Duration
+	finished sentMessages
 }
 
 type iter struct {
@@ -83,28 +84,38 @@ func newIter(opts iterOptions) *iter {
 }
 
 func (i *iter) Next(ctx context.Context) bool {
-	select {
-	case <-ctx.Done():
-		i.err = ctx.Err()
-		return false
-	default:
-	}
+	var p tg.InputPeerClass
+	var m int
+	for {
+		if ctx.Err() != nil {
+			i.err = ctx.Err()
+			return false
+		}
 
-	// end of iteration or error occurred
-	if i.i >= len(i.opts.dialogs) || i.err != nil {
-		return false
+		if i.i >= len(i.opts.dialogs) || i.err != nil {
+			return false
+		}
+		dialog := i.opts.dialogs[i.i]
+		if i.j >= len(dialog.Messages) {
+			i.i++
+			i.j = 0
+			continue
+		}
+		p, m = dialog.Peer, dialog.Messages[i.j]
+		i.j++
+		if len(i.opts.finished) == 0 || !i.opts.finished[peerKey(p)][m] {
+			break
+		}
 	}
 
 	// if delay is set, sleep for a while for each iteration
-	if i.opts.delay > 0 && (i.i+i.j) > 0 { // skip first delay
-		time.Sleep(i.opts.delay)
-	}
-
-	p, m := i.opts.dialogs[i.i].Peer, i.opts.dialogs[i.i].Messages[i.j]
-
-	if i.j++; i.j >= len(i.opts.dialogs[i.i].Messages) {
-		i.i++
-		i.j = 0
+	if i.opts.delay > 0 && i.elem != nil { // skip first delay
+		select {
+		case <-ctx.Done():
+			i.err = ctx.Err()
+			return false
+		case <-time.After(i.opts.delay):
+		}
 	}
 
 	from, err := i.opts.manager.FromInputPeer(ctx, p)

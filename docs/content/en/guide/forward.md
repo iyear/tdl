@@ -166,9 +166,27 @@ func main() {
 tdl forward --from tdl-export.json --edit edit.txt
 {{< /command >}}
 
+## Resume an Interrupted Run
+
+If you stop a forwarding run with Ctrl+C, rerun the command with the same sources, destination, and forwarding options. If `tdl` finds matching saved progress, it asks whether to continue or start over. With no matching progress, forwarding starts from the beginning.
+
+Resume without prompting. Messages already sent in that run are skipped:
+
+{{< command >}}
+tdl forward --from tdl-export.json --to CHAT --continue
+{{< /command >}}
+
+Start over without prompting. Messages already sent in that run may be sent again:
+
+{{< command >}}
+tdl forward --from tdl-export.json --to CHAT --restart
+{{< /command >}}
+
+Use only one of these flags at a time. Resume uses locally saved progress and does not check the destination chat's history.
+
 ## Dry Run
 
-Print the progress without actually sending messages, which is useful for message routing debugging.
+Preview forwarding and debug message routing without sending messages. Dry runs do not read or change saved forwarding progress.
 
 {{< command >}}
 tdl forward --from tdl-export.json --dry-run

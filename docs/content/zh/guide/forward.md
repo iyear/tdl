@@ -168,9 +168,27 @@ func main() {
 tdl forward --from tdl-export.json --edit edit.txt
 {{< /command >}}
 
+## 恢复中断的转发
+
+按 Ctrl+C 中断转发后，使用相同的来源、目标和转发选项重新执行命令。如果 `tdl` 找到匹配的进度，会询问是继续还是从头开始。如果没有匹配的进度，则从头开始转发。
+
+直接继续，跳过上次已成功转发的消息：
+
+{{< command >}}
+tdl forward --from tdl-export.json --to CHAT --continue
+{{< /command >}}
+
+直接从头开始。上次已成功转发的消息可能会再次发送：
+
+{{< command >}}
+tdl forward --from tdl-export.json --to CHAT --restart
+{{< /command >}}
+
+这两个选项不能同时使用。恢复转发仅使用本地保存的进度，不会检查目标会话的历史消息。
+
 ## 试运行
 
-只打印进度而不实际发送消息，可以用于调试消息路由的效果。
+无需实际发送消息，即可预览转发并调试消息路由。试运行不会读取或修改已保存的转发进度。
 
 {{< command >}}
 tdl forward --from tdl-export.json --dry-run
