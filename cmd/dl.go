@@ -36,13 +36,12 @@ func NewDownload() *cobra.Command {
 	}
 
 	const (
-		file              = "file"
-		dir               = "dir"
-		include           = "include"
-		includeIgnoreCase = "include-ignore-case"
-		exclude           = "exclude"
-		_continue         = "continue"
-		restart           = "restart"
+		file      = "file"
+		dir       = "dir"
+		include   = "include"
+		exclude   = "exclude"
+		_continue = "continue"
+		restart   = "restart"
 	)
 
 	cmd.Flags().StringSliceVarP(&opts.URLs, "url", "u", []string{}, "telegram message links")
@@ -50,9 +49,8 @@ func NewDownload() *cobra.Command {
 
 	cmd.Flags().String(consts.FlagDlTemplate, `{{ .DialogID }}_{{ .MessageID }}_{{ filenamify .FileName }}`, "download file name template")
 
-	cmd.Flags().StringSliceVarP(&opts.Include, include, "i", []string{}, "include files by extension (case-sensitive, based on file name). Example: -i mp4,mp3")
-	cmd.Flags().StringSliceVar(&opts.IncludeIgnoreCase, includeIgnoreCase, []string{}, "include files by extension (case-insensitive, based on file name). Example: --include-ignore-case mp4,mp3")
-	cmd.Flags().StringSliceVarP(&opts.Exclude, exclude, "e", []string{}, "exclude files by extension (case-sensitive, based on file name). Example: -e png,jpg")
+	cmd.Flags().StringSliceVarP(&opts.Include, include, "i", []string{}, "include files by extension (case-insensitive, based on file name). Example: -i mp4,mp3")
+	cmd.Flags().StringSliceVarP(&opts.Exclude, exclude, "e", []string{}, "exclude files by extension (case-insensitive, based on file name). Example: -e png,jpg")
 
 	cmd.Flags().StringVarP(&opts.Dir, dir, "d", "downloads", "specify the download directory. If the directory does not exist, it will be created automatically")
 	cmd.Flags().BoolVar(&opts.RewriteExt, "rewrite-ext", false, "rewrite file extension according to file header MIME")
@@ -76,7 +74,7 @@ func NewDownload() *cobra.Command {
 	// completion and validation
 	_ = cmd.RegisterFlagCompletionFunc(file, completeExtFiles("json"))
 	_ = cmd.MarkFlagDirname(dir)
-	cmd.MarkFlagsMutuallyExclusive(include, includeIgnoreCase, exclude)
+	cmd.MarkFlagsMutuallyExclusive(include, exclude)
 	cmd.MarkFlagsMutuallyExclusive(_continue, restart)
 
 	return cmd

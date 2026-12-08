@@ -118,25 +118,18 @@ tdl dl -u https://t.me/tdl/1 --takeout
 使用扩展名过滤器下载文件：
 
 {{< hint warning >}}
-扩展名仅与文件名匹配，而不是 MIME 类型。因此，这可能不会按预期工作。
+这两个过滤器都按文件名扩展名匹配，不区分大小写，也不检查 MIME 类型。
 
-`-i`（`--include`）、`--include-ignore-case` 和 `-e`（`--exclude`）只能选择其中一个。
+`-i`（`--include`）和 `-e`（`--exclude`）不能同时使用。
 {{< /hint >}}
 
-只下载扩展名为 `.jpg` 或 `.png` 的文件。`-i` 区分大小写。
+只下载扩展名为 `.jpg` 或 `.png` 的文件，包括 `.JPG` 和 `.PNG`：
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -i jpg,png
 {{< /command >}}
 
-如果要忽略扩展名的大小写，请使用 `--include-ignore-case`。以下命令可以匹配
-`.mp4`、`.MP4` 和 `.Mp4`：
-
-{{< command >}}
-tdl dl -u https://t.me/tdl/1 --include-ignore-case mp4
-{{< /command >}}
-
-排除扩展名为 `.mp4` 或 `.flv` 的文件。`-e` 区分大小写。
+排除扩展名为 `.mp4` 或 `.flv` 的文件：
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -e mp4,flv

@@ -123,25 +123,18 @@ tdl dl -u https://t.me/tdl/1 --takeout
 Download files with extension filters:
 
 {{< hint warning >}}
-The extension is only matched with the file name, not the MIME type. So it may not work as expected.
+Both filters match the file name extension regardless of case, without checking the MIME type.
 
-Use only one of `-i` (`--include`), `--include-ignore-case`, or `-e` (`--exclude`) at a time.
+You cannot combine `-i` (`--include`) and `-e` (`--exclude`).
 {{< /hint >}}
 
-Include files with `.jpg` or `.png` extensions. `-i` matches the exact case.
+Include files with `.jpg` or `.png` extensions, including `.JPG` and `.PNG`:
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -i jpg,png
 {{< /command >}}
 
-To include files regardless of extension case, use `--include-ignore-case`. The following command
-matches `.mp4`, `.MP4`, and `.Mp4`:
-
-{{< command >}}
-tdl dl -u https://t.me/tdl/1 --include-ignore-case mp4
-{{< /command >}}
-
-Exclude files with `.mp4` or `.flv` extensions. `-e` matches the exact case.
+Exclude files with `.mp4` or `.flv` extensions:
 
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 -e mp4,flv

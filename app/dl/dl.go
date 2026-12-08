@@ -27,18 +27,17 @@ import (
 )
 
 type Options struct {
-	Dir               string
-	RewriteExt        bool
-	SkipSame          bool
-	Template          string
-	URLs              []string
-	Files             []string
-	Include           []string
-	IncludeIgnoreCase []string
-	Exclude           []string
-	Desc              bool
-	Takeout           bool
-	Group             bool // auto detect grouped message
+	Dir        string
+	RewriteExt bool
+	SkipSame   bool
+	Template   string
+	URLs       []string
+	Files      []string
+	Include    []string
+	Exclude    []string
+	Desc       bool
+	Takeout    bool
+	Group      bool // auto detect grouped message
 
 	// resume opts
 	Continue, Restart bool

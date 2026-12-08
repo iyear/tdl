@@ -17,21 +17,19 @@ import (
 
 func TestIterExtensionFilters(t *testing.T) {
 	tests := []struct {
-		name              string
-		filename          string
-		include           []string
-		includeIgnoreCase []string
-		exclude           []string
-		wantSkip          bool
+		name     string
+		filename string
+		include  []string
+		exclude  []string
+		wantSkip bool
 	}{
-		{name: "include uppercase extension", filename: "video.MP4", includeIgnoreCase: []string{"mp4"}},
-		{name: "include mixed-case extension from list", filename: "video.Mp4", includeIgnoreCase: []string{"mp3", "mp4"}},
-		{name: "include uppercase filter with dot", filename: "video.mp4", includeIgnoreCase: []string{".MP4"}},
-		{name: "skip extension outside case-insensitive list", filename: "video.webm", includeIgnoreCase: []string{"mp4"}, wantSkip: true},
-		{name: "include remains case-sensitive", filename: "video.MP4", include: []string{"mp4"}, wantSkip: true},
-		{name: "include accepts exact case", filename: "video.MP4", include: []string{"MP4"}},
-		{name: "exclude remains case-sensitive", filename: "video.MP4", exclude: []string{"mp4"}},
-		{name: "exclude skips exact case", filename: "video.MP4", exclude: []string{"MP4"}, wantSkip: true},
+		{name: "include uppercase extension", filename: "video.MP4", include: []string{"mp4"}},
+		{name: "include mixed-case extension from list", filename: "video.Mp4", include: []string{"mp3", "mp4"}},
+		{name: "include uppercase filter with dot", filename: "video.mp4", include: []string{".MP4"}},
+		{name: "skip extension outside include list", filename: "video.webm", include: []string{"mp4"}, wantSkip: true},
+		{name: "exclude uppercase extension", filename: "video.MP4", exclude: []string{"mp4"}, wantSkip: true},
+		{name: "exclude uppercase filter with dot", filename: "video.mp4", exclude: []string{".MP4"}, wantSkip: true},
+		{name: "keep extension outside exclude list", filename: "video.webm", exclude: []string{"mp4"}},
 	}
 
 	manager := &peers.Manager{}
@@ -50,11 +48,10 @@ func TestIterExtensionFilters(t *testing.T) {
 			it, err := newIter(nil, manager, [][]*tmessage.Dialog{{{
 				Peer: from.InputPeer(), Messages: []int{msg.ID},
 			}}}, Options{
-				Include:           tt.include,
-				IncludeIgnoreCase: tt.includeIgnoreCase,
-				Exclude:           tt.exclude,
-				Dir:               t.TempDir(),
-				Template:          "{{ .FileName }}",
+				Include:  tt.include,
+				Exclude:  tt.exclude,
+				Dir:      t.TempDir(),
+				Template: "{{ .FileName }}",
 			}, 0)
 			require.NoError(t, err)
 
