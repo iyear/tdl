@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-faster/errors"
+	"github.com/gotd/td/constant"
 	"github.com/gotd/td/telegram/peers"
 	"github.com/gotd/td/tg"
 	"go.uber.org/atomic"
@@ -44,6 +45,11 @@ type fileTemplate struct {
 	DownloadDate int64
 }
 
+type albumMessageKey struct {
+	peerID    constant.TDLibPeerID
+	messageID int
+}
+
 type iter struct {
 	pool    dcpool.Pool
 	manager *peers.Manager
@@ -54,9 +60,10 @@ type iter struct {
 	opts    Options
 	delay   time.Duration
 
-	mu          *sync.Mutex
-	finished    map[int]struct{}
-	fingerprint string
+	mu                *sync.Mutex
+	finished          map[int]struct{}
+	fingerprint       string
+	seenAlbumMessages map[albumMessageKey]struct{}
 	// This param is kept for potential future use but is currently unused.
 	// preSum       []int
 	logicalPos   int // logical position for finished tracking
@@ -104,9 +111,10 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		tpl:     tpl,
 		delay:   delay,
 
-		mu:          &sync.Mutex{},
-		finished:    make(map[int]struct{}),
-		fingerprint: fingerprint(dialogs),
+		mu:                &sync.Mutex{},
+		finished:          make(map[int]struct{}),
+		fingerprint:       fingerprint(dialogs),
+		seenAlbumMessages: make(map[albumMessageKey]struct{}),
 		// This param is kept for potential future use but is currently unused.
 		// preSum:       preSum(dialogs),
 		logicalPos:     0,
@@ -306,8 +314,15 @@ func (i *iter) processGrouped(ctx context.Context, message *tg.Message, from pee
 
 	hasValid := false
 
+	peerID := from.TDLibPeerID()
 	for idx, msg := range grouped {
 		logicalPos := startLogicalPos + idx
+		key := albumMessageKey{peerID: peerID, messageID: msg.ID}
+		if _, seen := i.seenAlbumMessages[key]; seen {
+			continue
+		}
+		// A previously finished member also counts as seen on resume.
+		i.seenAlbumMessages[key] = struct{}{}
 
 		// check if this grouped message is already finished
 		if _, ok := i.finished[logicalPos]; ok {
@@ -327,7 +342,7 @@ func (i *iter) processGrouped(ctx context.Context, message *tg.Message, from pee
 		}
 	}
 
-	// increment logical position by the number of messages in the group
+	// Keep the original positions for resume data, including duplicate members.
 	i.logicalPos += len(grouped)
 
 	return hasValid, !hasValid
