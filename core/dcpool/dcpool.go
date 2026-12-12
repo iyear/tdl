@@ -152,7 +152,7 @@ func (p *pool) StartTakeout(ctx context.Context, options tg.AccountInitTakeoutSe
 	id, err := takeout.Takeout(ctx, p.api, options)
 	if err != nil {
 		if rpc, ok := tgerr.As(err); ok && rpc.Type == "TAKEOUT_INIT_DELAY" {
-			return nil, fmt.Errorf("Telegram requires waiting %s before starting Takeout: %w", time.Duration(rpc.Argument)*time.Second, err)
+			return nil, fmt.Errorf("must wait %s before starting Telegram Takeout: %w", time.Duration(rpc.Argument)*time.Second, err)
 		}
 		return nil, fmt.Errorf("start Takeout: %w", err)
 	}

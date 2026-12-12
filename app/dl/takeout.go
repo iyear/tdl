@@ -228,7 +228,7 @@ func (e *takeoutExport) discoverChannel(ctx context.Context, id int64) (*tg.Inpu
 		offset += len(chats)
 		page, more := reply.(*tg.MessagesChatsSlice)
 		if !more || len(chats) == 0 || offset >= page.Count {
-			return nil, "", errors.Join(dialogsErr, fmt.Errorf("Telegram did not return a usable channel entity for %d", id))
+			return nil, "", errors.Join(dialogsErr, fmt.Errorf("no usable channel entity for %d in Telegram's response", id))
 		}
 	}
 }
@@ -242,7 +242,7 @@ func (e *takeoutExport) findChannelInDialogs(ctx context.Context, id int64) (*tg
 	for {
 		reply, err := api.MessagesGetDialogs(ctx, &req)
 		if err != nil {
-			return nil, "", fmt.Errorf("Takeout messages.getDialogs: %w", err)
+			return nil, "", fmt.Errorf("invoke messages.getDialogs in Takeout: %w", err)
 		}
 		page, ok := reply.AsModified()
 		if !ok {
@@ -259,7 +259,7 @@ func (e *takeoutExport) findChannelInDialogs(ctx context.Context, id int64) (*tg
 		peer, messageID, date := takeoutDialogOffset(page)
 		if peer == nil || (req.OffsetID == messageID && req.OffsetDate == date && req.OffsetPeer.TypeID() == peer.TypeID() &&
 			tutil.GetInputPeerID(req.OffsetPeer) == tutil.GetInputPeerID(peer)) {
-			return nil, "", fmt.Errorf("Takeout dialog pagination did not advance")
+			return nil, "", fmt.Errorf("could not advance Takeout dialog pagination")
 		}
 		req.OffsetPeer, req.OffsetID, req.OffsetDate = peer, messageID, date
 	}
@@ -361,7 +361,7 @@ func (c *takeoutChannel) message(ctx context.Context, ids []int) (*tg.Message, e
 			return exportMessage(reply, c.peer.ChannelID, id)
 		}
 		if !tgerr.Is(err, "CHANNEL_PRIVATE") {
-			return nil, fmt.Errorf("Takeout messages.getHistory: %w", err)
+			return nil, fmt.Errorf("invoke messages.getHistory in Takeout: %w", err)
 		}
 		c.onlyMine = true
 		c.useHistory = true
@@ -371,7 +371,7 @@ func (c *takeoutChannel) message(ctx context.Context, ids []int) (*tg.Message, e
 		OffsetID: offset, Limit: 1,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Takeout search for own messages: %w", err)
+		return nil, fmt.Errorf("search for own messages in Takeout: %w", err)
 	}
 	return exportMessage(reply, c.peer.ChannelID, id)
 }
@@ -385,7 +385,7 @@ func (c *takeoutChannel) getMessages(ctx context.Context, ids []int) (tg.Message
 		Channel: inputChannel(c.peer), ID: input,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Takeout channels.getMessages: %w", err)
+		return nil, fmt.Errorf("invoke channels.getMessages in Takeout: %w", err)
 	}
 	return reply, nil
 }
