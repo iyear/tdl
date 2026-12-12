@@ -27,17 +27,18 @@ import (
 )
 
 type Options struct {
-	Dir        string
-	RewriteExt bool
-	SkipSame   bool
-	Template   string
-	URLs       []string
-	Files      []string
-	Include    []string
-	Exclude    []string
-	Desc       bool
-	Takeout    bool
-	Group      bool // auto detect grouped message
+	Dir          string
+	RewriteExt   bool
+	SkipSame     bool
+	Template     string
+	URLs         []string
+	Files        []string
+	Include      []string
+	Exclude      []string
+	Desc         bool
+	Takeout      bool
+	Group        bool // auto detect grouped message
+	VideoQuality VideoQuality
 
 	// resume opts
 	Continue, Restart bool
@@ -77,13 +78,14 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	}
 	dialogs := [][]*tmessage.Dialog{urls, files}
 
+	selector := newMediaSelector(ctx, c.API(), opts.VideoQuality)
 	if opts.Serve {
-		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout)
+		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout, selector)
 	}
 
 	manager := peers.Options{Storage: storage.NewPeers(kvd)}.Build(pool.Default(ctx))
 
-	it, err := newIter(pool, manager, dialogs, opts, viper.GetDuration(consts.FlagDelay))
+	it, err := newIter(pool, manager, dialogs, opts, viper.GetDuration(consts.FlagDelay), selector)
 	if err != nil {
 		return err
 	}

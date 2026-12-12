@@ -16,11 +16,13 @@ type iterElem struct {
 	id         int // tracker id for progress tracking
 	logicalPos int // logical position for resume/finished tracking
 
-	dialogID   int64
-	dialogName string
-	fromMsg    *tg.Message
-	file       *tmedia.Media
-	takeout    *takeoutChannel
+	dialogID    int64
+	dialogName  string
+	fromMsg     *tg.Message
+	file        *tmedia.Media
+	videoHeight int
+	takeout     *takeoutChannel
+	selector    mediaSelector
 
 	to *os.File
 
@@ -54,7 +56,7 @@ func (i *iterElem) RefreshFileReference(ctx context.Context) (tg.InputFileLocati
 	if err != nil {
 		return nil, 0, err
 	}
-	fresh, ok := tmedia.GetMedia(message)
+	fresh, ok := i.selector.selectMedia(message.Media)
 	if !ok || fresh.Size != i.file.Size || !sameMediaLocation(i.file.InputFileLoc, fresh.InputFileLoc) {
 		return nil, 0, fmt.Errorf("the original media is no longer available for channel %d message %d", i.dialogID, id)
 	}

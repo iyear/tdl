@@ -17,22 +17,15 @@ import (
 	"github.com/gotd/contrib/partio"
 	"github.com/gotd/contrib/tg_io"
 	"github.com/gotd/td/telegram/peers"
-	"github.com/gotd/td/tg"
 	"github.com/spf13/viper"
 
 	"github.com/iyear/tdl/core/dcpool"
 	"github.com/iyear/tdl/core/logctx"
 	"github.com/iyear/tdl/core/storage"
-	"github.com/iyear/tdl/core/tmedia"
 	"github.com/iyear/tdl/core/util/tutil"
 	"github.com/iyear/tdl/pkg/consts"
 	"github.com/iyear/tdl/pkg/tmessage"
 )
-
-type media struct {
-	*tmedia.Media
-	MIME string
-}
 
 //go:embed serve.go.tmpl
 var tmpl string
@@ -43,6 +36,7 @@ func serve(ctx context.Context,
 	dialogs [][]*tmessage.Dialog,
 	port int,
 	takeout bool,
+	selector mediaSelector,
 ) error {
 	manager := peers.Options{Storage: storage.NewPeers(kvd)}.Build(pool.Default(ctx))
 
@@ -73,9 +67,10 @@ func serve(ctx context.Context,
 				return errors.Wrap(err, "resolve message")
 			}
 
-			item, err = convItem(msg)
-			if err != nil {
-				return errors.Wrap(err, "convItem")
+			var ok bool
+			item, ok = selector.selectMedia(msg.Media)
+			if !ok {
+				return errors.New("message has no downloadable media")
 			}
 
 			cache.Store(r.URL.Path, item)
@@ -93,7 +88,7 @@ func serve(ctx context.Context,
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, item.Name))
 
 		http_io.NewHandler(u, item.Size).
-			WithContentType(item.MIME).
+			WithContentType(item.mime).
 			WithLog(logctx.From(ctx).Named("serve")).
 			ServeHTTP(w, r)
 		return nil
@@ -140,28 +135,4 @@ func handler(h func(w http.ResponseWriter, r *http.Request) error) http.Handler 
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 	})
-}
-
-func convItem(msg *tg.Message) (*media, error) {
-	md, ok := tmedia.GetMedia(msg)
-	if !ok {
-		return nil, errors.New("message is not a media")
-	}
-
-	mime := ""
-	switch m := msg.Media.(type) {
-	case *tg.MessageMediaDocument:
-		doc, ok := m.Document.AsNotEmpty()
-		if !ok {
-			return nil, errors.New("document is empty")
-		}
-		mime = doc.MimeType
-	case *tg.MessageMediaPhoto:
-		mime = "image/jpeg"
-	}
-
-	return &media{
-		Media: md,
-		MIME:  mime,
-	}, nil
 }

@@ -75,6 +75,17 @@ tdl dl -u https://t.me/tdl/1 -t 8 -l 4
 tdl dl -f result.json --desc
 {{< /command >}}
 
+## 视频画质
+
+默认下载消息附带的原生文件。指定分辨率时，优先选择与目标匹配的版本。缺少目标画质时，先选低于目标的最高一档；没有更低画质时，再选高于目标的最低一档。备用版本的文件名带有实际画质后缀，例如 `video_480p.mp4`。
+
+{{< command >}}
+tdl dl -u https://t.me/tdl/1 --video-quality 720p
+tdl dl -u https://t.me/tdl/1 --video-quality original
+{{< /command >}}
+
+使用 `--continue` 时，请沿用上次下载的画质参数。
+
 ## MIME 探测：
 
 如果文件扩展名与 MIME 类型不匹配，tdl将使用正确的扩展名重命名文件。

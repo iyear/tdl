@@ -25,7 +25,6 @@ import (
 	"github.com/iyear/tdl/core/downloader"
 	"github.com/iyear/tdl/core/logctx"
 	"github.com/iyear/tdl/core/middlewares/takeout"
-	"github.com/iyear/tdl/core/tmedia"
 	"github.com/iyear/tdl/core/util/fsutil"
 	"github.com/iyear/tdl/core/util/tutil"
 	"github.com/iyear/tdl/pkg/filterMap"
@@ -55,6 +54,7 @@ type iter struct {
 	exclude map[string]struct{}
 	opts    Options
 	delay   time.Duration
+	media   mediaSelector
 
 	takeoutChannels map[*tmessage.Dialog]*takeoutChannel
 	takeoutFailures []error
@@ -77,7 +77,7 @@ type iter struct {
 }
 
 func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dialog,
-	opts Options, delay time.Duration,
+	opts Options, delay time.Duration, selector mediaSelector,
 ) (*iter, error) {
 	tpl, err := template.New("dl").
 		Funcs(tplfunc.FuncMap(tplfunc.All...)).
@@ -108,10 +108,11 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		exclude: excludeMap,
 		tpl:     tpl,
 		delay:   delay,
+		media:   selector,
 
 		mu:          &sync.Mutex{},
 		finished:    make(map[int]struct{}),
-		fingerprint: fingerprint(dialogs),
+		fingerprint: fingerprint(dialogs, selector.quality),
 		// This param is kept for potential future use but is currently unused.
 		// preSum:       preSum(dialogs),
 		logicalPos:     0,
@@ -247,7 +248,7 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 }
 
 func (i *iter) processSingle(ctx context.Context, message *tg.Message, dialogID int64, dialogName string, logicalPos int, channel *takeoutChannel) (bool, bool) {
-	item, ok := tmedia.GetMedia(message)
+	item, ok := i.media.selectMedia(message.Media)
 	if !ok {
 		if channel != nil {
 			channel.unavailable++
@@ -319,11 +320,13 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, dialogID 
 		id:         int(i.counter.Inc()),
 		logicalPos: logicalPos,
 
-		dialogID:   dialogID,
-		dialogName: dialogName,
-		fromMsg:    message,
-		file:       item,
-		takeout:    channel,
+		dialogID:    dialogID,
+		dialogName:  dialogName,
+		fromMsg:     message,
+		file:        item.Media,
+		videoHeight: item.shortEdge,
+		takeout:     channel,
+		selector:    i.media,
 
 		to: to,
 
@@ -467,7 +470,7 @@ func sortDialogs(dialogs []*tmessage.Dialog, desc bool) {
 // 	return sum
 // }
 
-func fingerprint(dialogs []*tmessage.Dialog) string {
+func fingerprint(dialogs []*tmessage.Dialog, quality VideoQuality) string {
 	endian := binary.BigEndian
 	buf, b := &bytes.Buffer{}, make([]byte, 8)
 	for _, m := range dialogs {
@@ -479,5 +482,9 @@ func fingerprint(dialogs []*tmessage.Dialog) string {
 		}
 	}
 
-	return fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	id := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	if quality == OriginalVideoQuality { // Keep checkpoints from before quality selection usable in original mode.
+		return id
+	}
+	return id + "-video-" + quality.String()
 }
