@@ -55,7 +55,7 @@ func serve(ctx context.Context,
 		messageStr := vars["message"]
 
 		var item *media
-		if t, ok := cache.Load(peer + messageStr); ok {
+		if t, ok := cache.Load(r.URL.Path); ok {
 			item = t.(*media)
 		} else {
 			message, err := strconv.Atoi(messageStr)
@@ -78,7 +78,7 @@ func serve(ctx context.Context,
 				return errors.Wrap(err, "convItem")
 			}
 
-			cache.Store(peer+messageStr, item)
+			cache.Store(r.URL.Path, item)
 		}
 
 		api := pool.Client(ctx, item.DC)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gotd/td/bin"
@@ -14,6 +15,27 @@ import (
 
 	"github.com/iyear/tdl/core/storage"
 )
+
+func TestReadFileDialogKeepsDesktopMediaPlaceholders(t *testing.T) {
+	decoder := json.NewDecoder(strings.NewReader(`{
+		"name": "Test", "type": "private_channel", "id": 9007199254740993,
+		"messages": [
+			{"id": 1, "type": "message", "text": "plain text"},
+			{"id": 2, "type": "message", "file": "(File not included. Change data exporting settings to download.)"},
+			{"id": 3, "type": "message", "photo": "photos/photo.jpg"},
+			{"id": -4, "type": "message", "file": "old.mp4"},
+			{"id": 5, "type": "service", "photo": "photos/chat.jpg"}
+		]
+	}`))
+	dialog, err := readFileDialog(context.Background(), decoder, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dialog.ID != 9007199254740993 || dialog.Type != "private_channel" ||
+		len(dialog.Messages) != 2 || dialog.Messages[0] != 2 || dialog.Messages[1] != 3 {
+		t.Fatalf("unexpected Desktop export: %+v", dialog)
+	}
+}
 
 // TestParseFileLargeExport feeds parseFile (the code behind `tdl dl -f`) a file
 // shaped like Telegram Desktop's result.json with 2000 photo messages and checks

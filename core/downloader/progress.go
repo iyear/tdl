@@ -13,6 +13,12 @@ type Progress interface {
 	// TODO: OnLog to log something that is not an error but should be sent to the user
 }
 
+// FinalizingProgress can report a local failure, such as a file rename error,
+// when handling the completion event instead of OnDone.
+type FinalizingProgress interface {
+	Finalize(elem Elem, downloadErr error) error
+}
+
 type ProgressState struct {
 	Downloaded int64
 	Total      int64

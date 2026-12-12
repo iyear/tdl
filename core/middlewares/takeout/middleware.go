@@ -33,3 +33,13 @@ func (t takeout) Handle(next tg.Invoker) telegram.InvokeFunc {
 func Middleware(id int64) telegram.Middleware {
 	return takeout{id: id}
 }
+
+// WithMessagesRange applies Telegram's export range to a client already using Takeout.
+func WithMessagesRange(api *tg.Client, r tg.MessageRange) *tg.Client {
+	return tg.NewClient(telegram.InvokeFunc(func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+		return api.Invoker().Invoke(ctx, &tg.InvokeWithMessagesRangeRequest{
+			Range: r,
+			Query: nopDecoder{input},
+		}, output)
+	}))
+}

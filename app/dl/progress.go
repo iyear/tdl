@@ -54,36 +54,51 @@ func (p *progress) OnDownload(elem downloader.Elem, state downloader.ProgressSta
 }
 
 func (p *progress) OnDone(elem downloader.Elem, err error) {
+	_ = p.Finalize(elem, err)
+}
+
+func (p *progress) Finalize(elem downloader.Elem, err error) error {
 	e := elem.(*iterElem)
 
-	tracker, ok := p.trackers.Load(e.id)
-	if !ok {
-		return
-	}
-	t := tracker.(*pw.Tracker)
+	tracker, _ := p.trackers.LoadAndDelete(e.id)
+	t, _ := tracker.(*pw.Tracker)
 
-	if err := e.to.Close(); err != nil {
-		p.fail(t, elem, errors.Wrap(err, "close file"))
-		return
+	closeErr := e.to.Close()
+	if err == nil && closeErr != nil {
+		err = errors.Wrap(closeErr, "close file")
 	}
-
+	if err == nil {
+		err = p.donePost(e)
+	}
 	if err != nil {
+		_ = os.Remove(e.to.Name())
 		if !errors.Is(err, context.Canceled) { // don't report user cancel
-			p.fail(t, elem, errors.Wrap(err, "progress"))
+			if e.takeout != nil {
+				e.takeout.failed.Add(1)
+			}
+			p.fail(t, elem, err)
 		}
-		_ = os.Remove(e.to.Name()) // just try to remove temp file, ignore error
-		return
+		return fmt.Errorf("%s: %w", p.elemString(elem), err)
 	}
 
 	p.it.Finish(e.logicalPos)
-
-	if err := p.donePost(e); err != nil {
-		p.fail(t, elem, errors.Wrap(err, "post file"))
-		return
+	if e.takeout != nil {
+		e.takeout.saved.Add(1)
 	}
+	if t != nil {
+		t.MarkAsDone()
+	}
+	return nil
 }
 
 func (p *progress) donePost(elem *iterElem) error {
+	stat, err := os.Stat(elem.to.Name())
+	if err != nil {
+		return errors.Wrap(err, "stat downloaded file")
+	}
+	if stat.Size() != elem.Size() {
+		return fmt.Errorf("incomplete file: downloaded %d bytes, expected %d", stat.Size(), elem.Size())
+	}
 	newfile := strings.TrimSuffix(filepath.Base(elem.to.Name()), tempExt)
 
 	if p.opts.RewriteExt {
@@ -97,25 +112,26 @@ func (p *progress) donePost(elem *iterElem) error {
 		}
 	}
 
-	newpath := filepath.Join(filepath.Dir(elem.to.Name()), newfile)
-	if err := os.Rename(elem.to.Name(), newpath); err != nil {
-		return errors.Wrap(err, "rename file")
-	}
-
 	// Set file modification time to message date if available
 	if elem.file.Date > 0 {
 		fileTime := time.Unix(elem.file.Date, 0)
-		if err := os.Chtimes(newpath, fileTime, fileTime); err != nil {
+		if err := os.Chtimes(elem.to.Name(), fileTime, fileTime); err != nil {
 			return errors.Wrap(err, "set file time")
 		}
 	}
 
+	newpath := filepath.Join(filepath.Dir(elem.to.Name()), newfile)
+	if err := os.Rename(elem.to.Name(), newpath); err != nil {
+		return errors.Wrap(err, "rename file")
+	}
 	return nil
 }
 
 func (p *progress) fail(t *pw.Tracker, elem downloader.Elem, err error) {
 	p.pw.Log(color.RedString("%s error: %s", p.elemString(elem), err.Error()))
-	t.MarkAsErrored()
+	if t != nil {
+		t.MarkAsErrored()
+	}
 }
 
 func (p *progress) processMessage(elem downloader.Elem) string {
@@ -125,8 +141,8 @@ func (p *progress) processMessage(elem downloader.Elem) string {
 func (p *progress) elemString(elem downloader.Elem) string {
 	e := elem.(*iterElem)
 	return fmt.Sprintf("%s(%d):%d -> %s",
-		e.from.VisibleName(),
-		e.from.ID(),
+		e.dialogName,
+		e.dialogID,
 		e.fromMsg.ID,
 		strings.TrimSuffix(e.to.Name(), tempExt))
 }
