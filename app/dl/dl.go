@@ -27,17 +27,18 @@ import (
 )
 
 type Options struct {
-	Dir        string
-	RewriteExt bool
-	SkipSame   bool
-	Template   string
-	URLs       []string
-	Files      []string
-	Include    []string
-	Exclude    []string
-	Desc       bool
-	Takeout    bool
-	Group      bool // auto detect grouped message
+	Dir          string
+	RewriteExt   bool
+	SkipSame     bool
+	Template     string
+	URLs         []string
+	Files        []string
+	Include      []string
+	Exclude      []string
+	Desc         bool
+	Takeout      bool
+	Group        bool // auto detect grouped message
+	VideoQuality VideoQuality
 
 	// resume opts
 	Continue, Restart bool
@@ -47,38 +48,48 @@ type Options struct {
 	Port  int
 }
 
-type parser struct {
-	Data   []string
-	Parser tmessage.ParseSource
-}
-
 func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Options) (rerr error) {
 	pool := dcpool.NewPool(c,
 		int64(viper.GetInt(consts.FlagPoolSize)),
 		tclient.NewDefaultMiddlewares(ctx, viper.GetDuration(consts.FlagReconnectTimeout))...)
 	defer multierr.AppendInvoke(&rerr, multierr.Close(pool))
 
-	parsers := []parser{
-		{Data: opts.URLs, Parser: tmessage.FromURL(ctx, pool, kvd, opts.URLs)},
-		{Data: opts.Files, Parser: tmessage.FromFile(ctx, pool, kvd, opts.Files, true)},
-	}
-	dialogs, err := collectDialogs(parsers)
+	urls, err := tmessage.Parse(tmessage.FromURL(ctx, pool, kvd, opts.URLs))
 	if err != nil {
 		return err
 	}
-	logctx.From(ctx).Debug("Collect dialogs",
-		zap.Any("dialogs", dialogs))
+	var (
+		files    []*tmessage.Dialog
+		channels map[*tmessage.Dialog]*takeoutChannel
+		export   *takeoutExport
+	)
+	if opts.Takeout && len(opts.Files) > 0 && !opts.Group && !opts.Serve {
+		files, channels, export, err = openTakeoutFiles(ctx, pool, kvd, opts)
+		if export != nil {
+			defer func() {
+				multierr.AppendInto(&rerr, export.session.Finish(ctx, rerr == nil && ctx.Err() == nil))
+			}()
+		}
+	} else {
+		files, err = tmessage.Parse(tmessage.FromFile(ctx, pool, kvd, opts.Files, true))
+	}
+	if err != nil {
+		return err
+	}
+	dialogs := [][]*tmessage.Dialog{urls, files}
 
+	selector := newMediaSelector(ctx, c.API(), opts.VideoQuality)
 	if opts.Serve {
-		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout)
+		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout, selector)
 	}
 
 	manager := peers.Options{Storage: storage.NewPeers(kvd)}.Build(pool.Default(ctx))
 
-	it, err := newIter(pool, manager, dialogs, opts, viper.GetDuration(consts.FlagDelay))
+	it, err := newIter(pool, manager, dialogs, opts, viper.GetDuration(consts.FlagDelay), selector)
 	if err != nil {
 		return err
 	}
+	it.takeoutChannels = channels
 
 	if !opts.Restart {
 		// resume download and ask user to continue
@@ -91,7 +102,7 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 
 	defer func() { // save progress
 		if rerr != nil { // download is interrupted
-			multierr.AppendInto(&rerr, saveProgress(ctx, kvd, it))
+			multierr.AppendInto(&rerr, saveProgress(context.WithoutCancel(ctx), kvd, it))
 		} else { // if finished, we should clear resume key
 			multierr.AppendInto(&rerr, kvd.Delete(ctx, key.Resume(it.Fingerprint())))
 		}
@@ -109,6 +120,9 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 		Iter:     it,
 		Progress: newProgress(dlProgress, it, opts),
 	}
+	if export != nil {
+		options.TakeoutClient = export.session.Client
+	}
 	limit := viper.GetInt(consts.FlagLimit)
 
 	logctx.From(ctx).Info("Start download",
@@ -123,6 +137,18 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	go dlProgress.Render()
 	defer func() {
 		prog.Wait(ctx, dlProgress)
+		for _, dialog := range it.dialogs {
+			channel := channels[dialog]
+			if channel == nil {
+				continue
+			}
+			fmt.Printf("Takeout channel %d: %d listed, %d found, %d saved, %d unavailable, %d file errors\n",
+				channel.peer.ChannelID, len(dialog.Messages), channel.found, channel.saved.Load(),
+				channel.unavailable, channel.failed.Load())
+			if channel.onlyMine {
+				color.Yellow("Takeout fallback for channel %d searched only your own messages", channel.peer.ChannelID)
+			}
+		}
 
 		// Notify user if any messages were skipped due to deletion
 		// This is deferred to ensure it shows after progress rendering completes
@@ -140,18 +166,6 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	}()
 
 	return downloader.New(options).Download(ctx, limit)
-}
-
-func collectDialogs(parsers []parser) ([][]*tmessage.Dialog, error) {
-	var dialogs [][]*tmessage.Dialog
-	for _, p := range parsers {
-		d, err := tmessage.Parse(p.Parser)
-		if err != nil {
-			return nil, err
-		}
-		dialogs = append(dialogs, d)
-	}
-	return dialogs, nil
 }
 
 func resume(ctx context.Context, kvd storage.Storage, iter *iter, ask bool) error {
