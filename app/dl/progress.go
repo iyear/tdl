@@ -119,7 +119,11 @@ func (p *progress) fail(t *pw.Tracker, elem downloader.Elem, err error) {
 }
 
 func (p *progress) processMessage(elem downloader.Elem) string {
-	return p.elemString(elem)
+	name := p.elemString(elem)
+	if pixels := elem.(*iterElem).shortEdge; pixels > 0 {
+		return fmt.Sprintf("%s [%dp]", name, pixels)
+	}
+	return name
 }
 
 func (p *progress) elemString(elem downloader.Elem) string {
