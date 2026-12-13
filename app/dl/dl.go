@@ -10,6 +10,7 @@ import (
 	"github.com/go-faster/errors"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/peers"
+	"github.com/gotd/td/tg"
 	"github.com/spf13/viper"
 	"go.uber.org/multierr"
 	"go.uber.org/zap"
@@ -47,25 +48,24 @@ type Options struct {
 	Port  int
 }
 
-type parser struct {
-	Data   []string
-	Parser tmessage.ParseSource
-}
-
 func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Options) (rerr error) {
 	pool := dcpool.NewPool(c,
 		int64(viper.GetInt(consts.FlagPoolSize)),
 		tclient.NewDefaultMiddlewares(ctx, viper.GetDuration(consts.FlagReconnectTimeout))...)
 	defer multierr.AppendInvoke(&rerr, multierr.Close(pool))
 
-	parsers := []parser{
-		{Data: opts.URLs, Parser: tmessage.FromURL(ctx, pool, kvd, opts.URLs)},
-		{Data: opts.Files, Parser: tmessage.FromFile(ctx, pool, kvd, opts.Files, true)},
+	dialogs, export, err := collectDialogs(ctx, pool, c.API(), kvd, opts)
+	// Channel discovery can fail after a session has already started.
+	if export != nil {
+		defer func() {
+			multierr.AppendInto(&rerr, export.finish(ctx, rerr == nil && ctx.Err() == nil))
+		}()
+		pool = export
 	}
-	dialogs, err := collectDialogs(parsers)
 	if err != nil {
 		return err
 	}
+
 	logctx.From(ctx).Debug("Collect dialogs",
 		zap.Any("dialogs", dialogs))
 
@@ -80,6 +80,10 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 		return err
 	}
 
+	if export != nil {
+		it.takeoutDialogs = export.sources
+	}
+
 	if !opts.Restart {
 		// resume download and ask user to continue
 		if err = resume(ctx, kvd, it, !opts.Continue); err != nil {
@@ -91,7 +95,7 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 
 	defer func() { // save progress
 		if rerr != nil { // download is interrupted
-			multierr.AppendInto(&rerr, saveProgress(ctx, kvd, it))
+			multierr.AppendInto(&rerr, saveProgress(context.WithoutCancel(ctx), kvd, it))
 		} else { // if finished, we should clear resume key
 			multierr.AppendInto(&rerr, kvd.Delete(ctx, key.Resume(it.Fingerprint())))
 		}
@@ -123,6 +127,22 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	go dlProgress.Render()
 	defer func() {
 		prog.Wait(ctx, dlProgress)
+		for _, dialog := range it.dialogs {
+			source := it.takeoutDialogs[dialog]
+			if source == nil {
+				continue
+			}
+			summary := fmt.Sprintf("Takeout %s: %d listed, %d found, %d saved, %d unavailable, %d file errors",
+				source.description(), len(dialog.Messages), source.found, source.saved.Load(), source.unavailable, source.failed.Load())
+			if source.selfID != 0 {
+				logctx.From(ctx).Debug(summary)
+				continue
+			}
+			fmt.Println(summary)
+			if source.onlyMine {
+				color.Yellow("Takeout fallback for %s searched only your own messages", source.description())
+			}
+		}
 
 		// Notify user if any messages were skipped due to deletion
 		// This is deferred to ensure it shows after progress rendering completes
@@ -142,16 +162,20 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	return downloader.New(options).Download(ctx, limit)
 }
 
-func collectDialogs(parsers []parser) ([][]*tmessage.Dialog, error) {
-	var dialogs [][]*tmessage.Dialog
-	for _, p := range parsers {
-		d, err := tmessage.Parse(p.Parser)
-		if err != nil {
-			return nil, err
-		}
-		dialogs = append(dialogs, d)
+func collectDialogs(ctx context.Context, pool dcpool.Pool, api *tg.Client, kvd storage.Storage, opts Options) ([][]*tmessage.Dialog, *takeoutExport, error) {
+	if opts.Takeout && !opts.Group && !opts.Serve {
+		inputs, export, err := openTakeout(ctx, pool, api, storage.NewPeers(kvd), opts)
+		return [][]*tmessage.Dialog{inputs}, export, err
 	}
-	return dialogs, nil
+	urls, err := tmessage.Parse(tmessage.FromURL(ctx, pool, kvd, opts.URLs))
+	if err != nil {
+		return nil, nil, err
+	}
+	files, err := tmessage.Parse(tmessage.FromFile(ctx, pool, kvd, opts.Files, true))
+	if err != nil {
+		return nil, nil, err
+	}
+	return [][]*tmessage.Dialog{urls, files}, nil, nil
 }
 
 func resume(ctx context.Context, kvd storage.Storage, iter *iter, ask bool) error {

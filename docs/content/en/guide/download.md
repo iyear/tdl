@@ -114,8 +114,20 @@ with [takeout session](https://arabic-telethon.readthedocs.io/en/stable/extra/ex
 > If you plan to download a lot of media, you may prefer to do this within a takeout session. Takeout sessions let you
 > export data from your account with lower flood wait limits.
 
+Use `--takeout` to look up messages and download files in a Takeout session. You can combine message links and single-chat JSON exports in one command.
+
+If Telegram displays the following notice, you may still be able to download files from the restricted channel or from posts you forwarded to Saved Messages.
+
+> This channel can't be displayed because it violated Telegram's Terms of Service.
+
+Telegram must still make the message and file available for export to your account. Takeout cannot recover permanently deleted data. For Saved Messages, use a JSON export from the account you are signed in to.
+
+With `--group` or `--serve`, tdl looks up messages as usual and uses Takeout only for file transfers.
+
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 --takeout
+tdl dl -f result.json --takeout
+tdl dl -u https://t.me/c/1697797156/151 -f result.json --takeout
 {{< /command >}}
 
 ## Filters
