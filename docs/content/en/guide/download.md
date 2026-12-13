@@ -78,6 +78,19 @@ Different order will affect resuming download
 tdl dl -f result.json --desc
 {{< /command >}}
 
+## Video Quality
+
+Set `--video-quality` to `original` (default) or a positive integer optionally followed by `p` or `P`. The number is the shorter side of the video in pixels, for example `480`, `720p` or `1080p`. Available resolutions depend on the versions Telegram provides for each video.
+
+By default, tdl downloads the original file attached to the message. If you specify a resolution, tdl looks for an exact match. If that resolution is unavailable, it picks the highest available resolution below the target, or the lowest above it if there is no lower option. Alternate versions include their resolution in the filename, such as `video_480p.mp4`.
+
+{{< command >}}
+tdl dl -u https://t.me/tdl/1 --video-quality 720p
+tdl dl -u https://t.me/tdl/1 --video-quality original
+{{< /command >}}
+
+Use the same video quality when resuming a download with `--continue`.
+
 ## MIME Detection:
 
 If the file extension is not matched with the MIME type, tdl will rename the file with the correct extension.

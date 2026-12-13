@@ -124,9 +124,13 @@ func (p *progress) processMessage(elem downloader.Elem) string {
 
 func (p *progress) elemString(elem downloader.Elem) string {
 	e := elem.(*iterElem)
-	return fmt.Sprintf("%s(%d):%d -> %s",
+	name := fmt.Sprintf("%s(%d):%d -> %s",
 		e.from.VisibleName(),
 		e.from.ID(),
 		e.fromMsg.ID,
 		strings.TrimSuffix(e.to.Name(), tempExt))
+	if e.file.shortEdge > 0 {
+		return fmt.Sprintf("%s [%dp]", name, e.file.shortEdge)
+	}
+	return name
 }

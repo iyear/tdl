@@ -8,7 +8,6 @@ import (
 	"github.com/gotd/td/tg"
 
 	"github.com/iyear/tdl/core/downloader"
-	"github.com/iyear/tdl/core/tmedia"
 )
 
 type iterElem struct {
@@ -17,7 +16,7 @@ type iterElem struct {
 
 	from    peers.Peer
 	fromMsg *tg.Message
-	file    *tmedia.Media
+	file    *media
 
 	to *os.File
 
