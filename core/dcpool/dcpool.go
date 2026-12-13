@@ -119,8 +119,8 @@ func (p *pool) Takeout(ctx context.Context, dc int) *tg.Client {
 		sid, err := takeout.Takeout(ctx, p.api)
 		if err != nil {
 			logctx.From(ctx).Warn("takeout error", zap.Error(err))
-			// ignore init delay error and return non-takeout client
-			return p.Client(ctx, dc)
+			// The mutex is already held. Calling Client would lock it again.
+			return tg.NewClient(p.invoker(ctx, dc))
 		}
 		p.takeout = sid
 		logctx.From(ctx).Info("get takeout id", zap.Int64("id", sid))

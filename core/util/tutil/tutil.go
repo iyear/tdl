@@ -16,25 +16,38 @@ import (
 // ErrMessageDeleted is returned when a message is detected as deleted.
 var ErrMessageDeleted = errors.New("message may be deleted")
 
-// ParseMessageLink return dialog id, msg id, error
 func ParseMessageLink(ctx context.Context, manager *peers.Manager, s string) (peers.Peer, int, error) {
-	parse := func(from, msg string) (peers.Peer, int, error) {
-		ch, err := GetInputPeer(ctx, manager, from)
-		if err != nil {
-			return nil, 0, errors.Wrap(err, "input peer")
-		}
+	link, err := ParseMessageTarget(ctx, manager, s)
+	if err != nil {
+		return nil, 0, err
+	}
+	ch, err := GetInputPeer(ctx, manager, link.Peer)
+	if err != nil {
+		return nil, 0, errors.Wrap(err, "input peer")
+	}
+	return ch, link.ID, nil
+}
 
+// MessageLink keeps the numeric channel ID of /c/ links even when the
+// ordinary session cannot resolve it. Comments target the discussion chat.
+type MessageLink struct {
+	Peer    string
+	ID      int
+	Private bool
+}
+
+func ParseMessageTarget(ctx context.Context, manager *peers.Manager, s string) (MessageLink, error) {
+	parse := func(from, msg string, private bool) (MessageLink, error) {
 		m, err := strconv.Atoi(msg)
 		if err != nil {
-			return nil, 0, errors.Wrap(err, "parse message id")
+			return MessageLink{}, errors.Wrap(err, "parse message id")
 		}
-
-		return ch, m, nil
+		return MessageLink{Peer: from, ID: m, Private: private}, nil
 	}
 
 	u, err := url.Parse(s)
 	if err != nil {
-		return nil, 0, err
+		return MessageLink{}, err
 	}
 
 	paths := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
@@ -43,51 +56,51 @@ func ParseMessageLink(ctx context.Context, manager *peers.Manager, s string) (pe
 	if c := u.Query().Get("comment"); c != "" {
 		peer, err := GetInputPeer(ctx, manager, paths[0])
 		if err != nil {
-			return nil, 0, errors.Wrap(err, "input peer")
+			return MessageLink{}, errors.Wrap(err, "input peer")
 		}
 
 		ch, ok := peer.(peers.Channel)
 		if !ok || !ch.IsBroadcast() {
-			return nil, 0, errors.New("not channel")
+			return MessageLink{}, errors.New("not channel")
 		}
 
 		raw, err := ch.FullRaw(ctx)
 		if err != nil {
-			return nil, 0, errors.Wrap(err, "full raw")
+			return MessageLink{}, errors.Wrap(err, "full raw")
 		}
 
 		linked, ok := raw.GetLinkedChatID()
 		if !ok {
-			return nil, 0, errors.New("no linked chat")
+			return MessageLink{}, errors.New("no linked chat")
 		}
 
-		return parse(strconv.FormatInt(linked, 10), c)
+		return parse(strconv.FormatInt(linked, 10), c, false)
 	}
 
 	switch len(paths) {
 	case 2:
 		// https://t.me/telegram/193
 		// https://t.me/myhostloc/1485524?thread=1485523
-		return parse(paths[0], paths[1])
+		return parse(paths[0], paths[1], false)
 	case 3:
 		// https://t.me/c/1697797156/151
 		// https://t.me/iFreeKnow/45662/55005
 		if paths[0] == "c" {
-			return parse(paths[1], paths[2])
+			return parse(paths[1], paths[2], true)
 		}
 
 		// "45662" means topic id, we don't need it
-		return parse(paths[0], paths[2])
+		return parse(paths[0], paths[2], false)
 	case 4:
 		// https://t.me/c/1492447836/251015/251021
 		if paths[0] != "c" {
-			return nil, 0, fmt.Errorf("invalid message link")
+			return MessageLink{}, fmt.Errorf("invalid message link")
 		}
 
 		// "251015" means topic id, we don't need it
-		return parse(paths[1], paths[3])
+		return parse(paths[1], paths[3], true)
 	default:
-		return nil, 0, fmt.Errorf("invalid message link: %s", s)
+		return MessageLink{}, fmt.Errorf("invalid message link: %s", s)
 	}
 }
 

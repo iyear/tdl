@@ -58,7 +58,7 @@ func NewDownload() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.SkipSame, "skip-same", false, "skip files with the same name(without extension) and size")
 
 	cmd.Flags().BoolVar(&opts.Desc, "desc", false, "download files from the newest to the oldest ones (may affect resume download)")
-	cmd.Flags().BoolVar(&opts.Takeout, "takeout", false, "takeout sessions let you export data from your account with lower flood wait limits.")
+	cmd.Flags().BoolVar(&opts.Takeout, "takeout", false, "use Telegram Takeout for message links and exported files")
 	cmd.Flags().BoolVar(&opts.Group, "group", false, "auto detect grouped message and download all of them")
 
 	cmd.Flags().Var(&opts.VideoQuality, "video-quality", "preferred short edge in pixels (e.g. 480, 720p, 1080p) or original")

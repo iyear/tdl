@@ -127,8 +127,14 @@ with [takeout session](https://arabic-telethon.readthedocs.io/en/stable/extra/ex
 > If you plan to download a lot of media, you may prefer to do this within a takeout session. Takeout sessions let you
 > export data from your account with lower flood wait limits.
 
+Add `--takeout` to enable this mode. Channel links and single-chat JSON exports can share one Takeout session. Saved Messages exports must belong to the signed-in account. Only messages Telegram makes available for export can be downloaded.
+
+With `--group` or `--serve`, tdl looks up messages as usual and uses Takeout only for file transfers.
+
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 --takeout
+tdl dl -f result.json --takeout
+tdl dl -u https://t.me/c/1697797156/151 -f result.json --takeout --video-quality 720p
 {{< /command >}}
 
 ## Filters
