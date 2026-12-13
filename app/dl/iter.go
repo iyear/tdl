@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	stderrors "errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"text/template"
@@ -23,6 +25,7 @@ import (
 	"github.com/iyear/tdl/core/dcpool"
 	"github.com/iyear/tdl/core/downloader"
 	"github.com/iyear/tdl/core/logctx"
+	"github.com/iyear/tdl/core/middlewares/takeout"
 	"github.com/iyear/tdl/core/tmedia"
 	"github.com/iyear/tdl/core/util/fsutil"
 	"github.com/iyear/tdl/core/util/tutil"
@@ -53,6 +56,9 @@ type iter struct {
 	exclude map[string]struct{}
 	opts    Options
 	delay   time.Duration
+
+	takeoutDialogs  map[*tmessage.Dialog]*takeoutDialog
+	takeoutFailures []error
 
 	mu          *sync.Mutex
 	finished    map[int]struct{}
@@ -93,6 +99,11 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 
 	// to keep fingerprint stable
 	sortDialogs(dialogs, opts.Desc)
+	if opts.Takeout && !opts.Group {
+		for _, dialog := range dialogs {
+			dialog.Messages = slices.Compact(dialog.Messages)
+		}
+	}
 
 	return &iter{
 		pool:    pool,
@@ -156,7 +167,8 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 		return false, false
 	}
 
-	peer, msg := i.dialogs[i.dialogIndex].Peer, i.dialogs[i.dialogIndex].Messages[i.messageIndex]
+	dialog := i.dialogs[i.dialogIndex]
+	peer, msg := dialog.Peer, dialog.Messages[i.messageIndex]
 
 	// Record current logical position before processing
 	startLogicalPos := i.logicalPos
@@ -183,6 +195,24 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 			i.logicalPos++
 			return false, true
 		}
+	}
+
+	if source := i.takeoutDialogs[dialog]; source != nil {
+		const batchSize = 32
+		last := min(i.messageIndex+batchSize, len(dialog.Messages))
+		message, err := source.message(ctx, dialog.Messages[i.messageIndex:last])
+		i.logicalPos++
+		if stderrors.Is(err, errTakeoutMessageUnavailable) {
+			source.unavailable++
+			i.takeoutFailures = append(i.takeoutFailures, fmt.Errorf("%s message %d: %w", source.description(), msg, err))
+			return false, true
+		}
+		if err != nil {
+			i.err = fmt.Errorf("resolve %s message %d: %w", source.description(), msg, err)
+			return false, false
+		}
+		source.found++
+		return i.processSingle(ctx, message, source.id(), source.name, startLogicalPos, source)
 	}
 
 	from, err := i.manager.FromInputPeer(ctx, peer)
@@ -217,16 +247,21 @@ func (i *iter) process(ctx context.Context) (ret bool, skip bool) {
 		return false, true
 	}
 
-	ret, skip = i.processSingle(ctx, message, from, startLogicalPos)
+	ret, skip = i.processSingle(ctx, message, from.ID(), from.VisibleName(), startLogicalPos, nil)
 	i.logicalPos++ // increment logical position after processing
 	return ret, skip
 }
 
-func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peers.Peer, logicalPos int) (bool, bool) {
+func (i *iter) processSingle(ctx context.Context, message *tg.Message, dialogID int64, dialogName string, logicalPos int, source *takeoutDialog) (bool, bool) {
 	item, ok := tmedia.GetMedia(message)
 	if !ok {
+		if source != nil {
+			source.unavailable++
+			i.takeoutFailures = append(i.takeoutFailures, fmt.Errorf("%s message %d: no downloadable media in Takeout", source.description(), message.ID))
+			return false, true
+		}
 		logctx.From(ctx).Warn("Message has no media",
-			zap.Int64("dialog_id", from.ID()),
+			zap.Int64("dialog_id", dialogID),
 			zap.Int("message_id", message.ID),
 		)
 
@@ -241,10 +276,15 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 	if _, ok = i.exclude[ext]; len(i.exclude) > 0 && ok {
 		return false, true
 	}
+	if source != nil && item.Size > takeout.MaxFileSize {
+		source.unavailable++
+		i.takeoutFailures = append(i.takeoutFailures, fmt.Errorf("%s message %d: exceeds the Takeout file limit (%d MiB)", source.description(), message.ID, takeout.MaxFileSize>>20))
+		return false, true
+	}
 
 	toName := bytes.Buffer{}
 	err := i.tpl.Execute(&toName, &fileTemplate{
-		DialogID:     from.ID(),
+		DialogID:     dialogID,
 		MessageID:    message.ID,
 		MessageDate:  int64(message.Date),
 		FileName:     item.Name,
@@ -285,9 +325,11 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 		id:         int(i.counter.Inc()),
 		logicalPos: logicalPos,
 
-		from:    from,
-		fromMsg: message,
-		file:    item,
+		dialogID:   dialogID,
+		dialogName: dialogName,
+		fromMsg:    message,
+		file:       item,
+		takeout:    source,
 
 		to: to,
 
@@ -314,7 +356,7 @@ func (i *iter) processGrouped(ctx context.Context, message *tg.Message, from pee
 			continue
 		}
 
-		ret, skip := i.processSingle(ctx, msg, from, logicalPos)
+		ret, skip := i.processSingle(ctx, msg, from.ID(), from.VisibleName(), logicalPos, nil)
 
 		// if processSingle encounters a fatal error (not just skip), propagate it
 		if !ret && !skip {
@@ -338,7 +380,7 @@ func (i *iter) Value() downloader.Elem {
 }
 
 func (i *iter) Err() error {
-	return i.err
+	return stderrors.Join(i.err, stderrors.Join(i.takeoutFailures...))
 }
 
 func (i *iter) SetFinished(finished map[int]struct{}) {
@@ -396,10 +438,11 @@ func (i *iter) DeletedIDs() []string {
 func flatDialogs(dialogs [][]*tmessage.Dialog) []*tmessage.Dialog {
 	res := make([]*tmessage.Dialog, 0)
 	for _, d := range dialogs {
-		if len(d) == 0 {
-			continue
+		for _, dialog := range d {
+			if len(dialog.Messages) != 0 {
+				res = append(res, dialog)
+			}
 		}
-		res = append(res, d...)
 	}
 	return res
 }

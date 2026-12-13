@@ -109,8 +109,14 @@ tdl dl -u https://t.me/tdl/1 --skip-same
 
 > 如果下载大量媒体，更倾向于使用 "Takeout" 会话，它允许您以较低的速率限制从您的帐户中导出数据。
 
+仅显式指定 `--takeout` 时才会启用。频道消息链接和单个会话的 JSON 导出文件可以混用，共用同一次会话。个人收藏的导出文件必须属于当前登录账号。能下载哪些消息取决于 Telegram 为该账号提供的导出内容。
+
+使用 `--group` 或 `--serve` 时，仍按普通方式查找消息，只有文件传输使用 Takeout。
+
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 --takeout
+tdl dl -f result.json --takeout
+tdl dl -u https://t.me/c/1697797156/151 -f result.json --takeout
 {{< /command >}}
 
 ## 过滤器
