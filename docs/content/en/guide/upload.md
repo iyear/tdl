@@ -161,18 +161,18 @@ tdl up -p /path/to/file --caption caption.txt
 Upload files with extension filters:
 
 {{< hint warning >}}
-The extension is only matched with the file name, not the MIME type. So it may not work as expected.
+Both filters match the file name extension regardless of case, without checking the MIME type.
 
-Whitelist and blacklist can not be used at the same time.
+You cannot combine `-i` (`--include`) and `-e` (`--exclude`).
 {{< /hint >}}
 
-Whitelist: Only upload files with `.jpg` `.png` extension
+Include files with `.jpg` or `.png` extensions, including `.JPG` and `.PNG`:
 
 {{< command >}}
 tdl up -p /path/to/file -p /path/to/dir -i jpg,png
 {{< /command >}}
 
-Blacklist: Upload all files except `.mp4` `.flv` extension
+Exclude files with `.mp4` or `.flv` extensions:
 
 {{< command >}}
 tdl up -p /path/to/file -p /path/to/dir -e mp4 -e flv

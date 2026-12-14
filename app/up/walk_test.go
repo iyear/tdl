@@ -20,3 +20,20 @@ func TestWalkPairsThumbnailWithoutTrimmingFilenameCharacters(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []*File{{File: video, Thumb: thumb}}, files)
 }
+
+func TestWalkExtensionFiltersIgnoreCase(t *testing.T) {
+	dir := t.TempDir()
+	photo := filepath.Join(dir, "photo.JPG")
+	video := filepath.Join(dir, "clip.mp4")
+	for _, path := range []string{photo, video} {
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+
+	files, err := walk([]string{dir}, []string{"jpg"}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []*File{{File: photo}}, files)
+
+	files, err = walk([]string{dir}, nil, []string{".jPg"})
+	require.NoError(t, err)
+	require.Equal(t, []*File{{File: video}}, files)
+}

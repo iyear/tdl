@@ -49,8 +49,8 @@ type iter struct {
 	manager *peers.Manager
 	dialogs []*tmessage.Dialog
 	tpl     *template.Template
-	include map[string]struct{}
-	exclude map[string]struct{}
+	include filterMap.Extensions
+	exclude filterMap.Extensions
 	opts    Options
 	delay   time.Duration
 
@@ -87,9 +87,8 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 		return nil, errors.Errorf("you must specify at least one message")
 	}
 
-	// include and exclude
-	includeMap := filterMap.New(opts.Include, fsutil.AddPrefixDot)
-	excludeMap := filterMap.New(opts.Exclude, fsutil.AddPrefixDot)
+	includeMap := filterMap.NewExtensions(opts.Include)
+	excludeMap := filterMap.NewExtensions(opts.Exclude)
 
 	// to keep fingerprint stable
 	sortDialogs(dialogs, opts.Desc)
@@ -235,10 +234,10 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 
 	// process include and exclude
 	ext := filepath.Ext(item.Name)
-	if _, ok = i.include[ext]; len(i.include) > 0 && !ok {
+	if len(i.include) > 0 && !i.include.Contains(ext) {
 		return false, true
 	}
-	if _, ok = i.exclude[ext]; len(i.exclude) > 0 && ok {
+	if i.exclude.Contains(ext) {
 		return false, true
 	}
 

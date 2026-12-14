@@ -13,9 +13,8 @@ import (
 func walk(paths, includes, excludes []string) ([]*File, error) {
 	files := make([]*File, 0)
 
-	includesMap := filterMap.New(includes, fsutil.AddPrefixDot)
-	excludesMap := filterMap.New(excludes, fsutil.AddPrefixDot)
-	excludesMap[consts.UploadThumbExt] = struct{}{} // ignore thumbnail files
+	includesMap := filterMap.NewExtensions(includes)
+	excludesMap := filterMap.NewExtensions(excludes)
 
 	for _, path := range paths {
 		err := filepath.WalkDir(path, func(path string, d fs.DirEntry, err error) error {
@@ -28,15 +27,15 @@ func walk(paths, includes, excludes []string) ([]*File, error) {
 
 			// process include and exclude
 			ext := filepath.Ext(path)
-			if _, ok := includesMap[ext]; len(includesMap) > 0 && !ok {
+			if len(includesMap) > 0 && !includesMap.Contains(ext) {
 				return nil
 			}
-			if _, ok := excludesMap[ext]; len(excludesMap) > 0 && ok {
+			if ext == consts.UploadThumbExt || excludesMap.Contains(ext) {
 				return nil
 			}
 
 			f := File{File: path}
-			t := strings.TrimSuffix(path, filepath.Ext(path)) + consts.UploadThumbExt
+			t := strings.TrimSuffix(path, ext) + consts.UploadThumbExt
 			if fsutil.PathExists(t) {
 				f.Thumb = t
 			}
