@@ -109,8 +109,20 @@ tdl dl -u https://t.me/tdl/1 --skip-same
 
 > 如果下载大量媒体，更倾向于使用 "Takeout" 会话，它允许您以较低的速率限制从您的帐户中导出数据。
 
+指定 `--takeout` 后，tdl 会通过 Takeout 会话查找消息并下载文件。您可以在同一条命令中同时使用消息链接和单个会话的 JSON 导出文件。
+
+当 Telegram 显示以下提示时，您仍有可能从该受限频道下载文件，也可以尝试下载之前从该频道转发到个人收藏的文件。
+
+> This channel can't be displayed because it violated Telegram's Terms of Service.
+
+前提是 Telegram 仍允许当前账号导出相应的消息和文件。Takeout 无法恢复已被彻底删除的数据。下载个人收藏中的文件时，请使用当前登录账号导出的个人收藏 JSON 文件。
+
+使用 `--group` 或 `--serve` 时，仍按普通方式查找消息，只有文件传输使用 Takeout。
+
 {{< command >}}
 tdl dl -u https://t.me/tdl/1 --takeout
+tdl dl -f result.json --takeout
+tdl dl -u https://t.me/c/1697797156/151 -f result.json --takeout
 {{< /command >}}
 
 ## 过滤器
