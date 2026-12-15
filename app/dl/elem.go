@@ -21,7 +21,8 @@ type iterElem struct {
 
 	to *os.File
 
-	opts Options
+	opts      Options
+	shortEdge int
 }
 
 func (i *iterElem) File() downloader.File { return i }
