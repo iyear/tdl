@@ -137,8 +137,7 @@ func New() *cobra.Command {
 
 	cmd.AddGroup(groupAccount, groupTools, groupExtensions)
 
-	download := NewDownload()
-	cmd.AddCommand(NewVersion(), NewLogin(), download, NewForward(),
+	cmd.AddCommand(NewVersion(), NewLogin(), NewDownload(), NewForward(),
 		NewChat(), NewUpload(), NewBackup(), NewRecover(), NewMigrate(),
 		NewGen(), NewUpdate(), NewExtension(em))
 
@@ -168,9 +167,6 @@ func New() *cobra.Command {
 	cmd.PersistentFlags().String(consts.FlagNTP, "", "ntp server host, if not set, use system time")
 	cmd.PersistentFlags().Duration(consts.FlagReconnectTimeout, 5*time.Minute, "Telegram client reconnection backoff timeout, infinite if set to 0") // #158
 	cmd.PersistentFlags().Bool(consts.FlagDisableProgressPS, false, "disable progress ps, which may cause display issues in some terminals")         // #850
-
-	// Show the download flag in root help without making it a global flag.
-	cmd.LocalFlags().AddFlag(download.Flags().Lookup("video-quality"))
 
 	// completion
 	_ = cmd.RegisterFlagCompletionFunc(consts.FlagNamespace, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

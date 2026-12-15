@@ -110,8 +110,13 @@ func (s mediaSelector) selectMedia(raw tg.MessageMediaClass, item *tmedia.Media)
 			if !ok || candidate == nil || candidate.ID == 0 || candidate.ID == primary.ID || candidate.Size <= 0 {
 				continue
 			}
-			pixels, _ := videoShortEdge(candidate)
-			if pixels == 0 {
+			// AltDocuments can also contain HLS playlists and storyboard files.
+			switch candidate.MimeType {
+			case "application/x-mpegurl", "application/x-tgstoryboard", "application/x-tgstoryboardmap":
+				continue
+			}
+			pixels, isVideo := videoShortEdge(candidate)
+			if !isVideo || pixels == 0 {
 				continue
 			}
 			if resolution == 0 || preferVideoResolution(pixels, resolution, int(s.quality)) ||

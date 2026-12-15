@@ -32,6 +32,14 @@ func TestSelectVideoQuality(t *testing.T) {
 	video360 := video(4, "alternative.mp4", 640, 360, 250)
 	video720 := video(5, "alternative.mp4", 1280, 720, 800)
 	invalid := video(6, "alternative.mp4", 0, 480, 100)
+	hls := video(8, "playlist.m3u8", 854, 480, 10)
+	hls.MimeType = "application/x-mpegurl"
+	storyboard := video(9, "storyboard", 854, 480, 10)
+	storyboard.MimeType = "application/x-tgstoryboard"
+	storyboardMap := video(10, "storyboardmap", 854, 480, 10)
+	storyboardMap.MimeType = "application/x-tgstoryboardmap"
+	genericVideo := video(11, "alternative.mp4", 854, 480, 600)
+	genericVideo.MimeType = "application/octet-stream"
 	attachment := &tg.Document{
 		ID: 7, Size: 20, MimeType: "application/pdf",
 		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: "notes.pdf"}},
@@ -57,6 +65,9 @@ func TestSelectVideoQuality(t *testing.T) {
 		{"primary requested", primary, []tg.DocumentClass{landscape480}, OriginalVideoQuality, false, primary, "clip.mov", 1080},
 		{"alternatives disabled by Telegram", primary, []tg.DocumentClass{landscape480}, 480, true, primary, "clip.mov", 1080},
 		{"single quality", primary, nil, 480, false, primary, "clip.mov", 1080},
+		{"ignore non-video alternatives", primary, []tg.DocumentClass{hls, storyboard, storyboardMap, attachment}, 480, false, primary, "clip.mov", 1080},
+		{"prefer video over non-video alternatives", primary, []tg.DocumentClass{hls, landscape480, storyboard, storyboardMap}, 480, false, landscape480, "clip_480p.mp4", 480},
+		{"video attributes with generic MIME", primary, []tg.DocumentClass{genericVideo}, 480, false, genericVideo, "clip_480p.mp4", 480},
 		{"non-video attachment", attachment, []tg.DocumentClass{landscape480}, 480, false, attachment, "notes.pdf", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
