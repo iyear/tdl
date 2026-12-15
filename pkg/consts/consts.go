@@ -5,6 +5,13 @@ import (
 	"path/filepath"
 )
 
+func resolveDataDir(homeDir, override string) string {
+	if override != "" {
+		return override
+	}
+	return filepath.Join(homeDir, ".tdl")
+}
+
 func init() {
 	dir, err := os.UserHomeDir()
 	if err != nil {
@@ -12,7 +19,7 @@ func init() {
 	}
 
 	HomeDir = dir
-	DataDir = filepath.Join(dir, ".tdl")
+	DataDir = resolveDataDir(dir, os.Getenv("TDL_DATA_DIR"))
 	LogPath = filepath.Join(DataDir, "log")
 	ExtensionsPath = filepath.Join(DataDir, "extensions")
 	ExtensionsDataPath = filepath.Join(ExtensionsPath, "data")
