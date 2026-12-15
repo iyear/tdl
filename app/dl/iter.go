@@ -51,6 +51,7 @@ type albumMessageKey struct {
 }
 
 type iter struct {
+	media   mediaSelector
 	pool    dcpool.Pool
 	manager *peers.Manager
 	dialogs []*tmessage.Dialog
@@ -112,7 +113,7 @@ func newIter(pool dcpool.Pool, manager *peers.Manager, dialog [][]*tmessage.Dial
 
 		mu:                &sync.Mutex{},
 		finished:          make(map[int]struct{}),
-		fingerprint:       fingerprint(dialogs),
+		fingerprint:       fingerprint(dialogs, opts.VideoQuality),
 		seenAlbumMessages: make(map[albumMessageKey]struct{}),
 		// This param is kept for potential future use but is currently unused.
 		// preSum:       preSum(dialogs),
@@ -240,6 +241,9 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 		return false, true
 	}
 
+	selected := i.media.selectMedia(message.Media, item)
+	item = selected.Media
+
 	// process include and exclude
 	ext := filepath.Ext(item.Name)
 	if len(i.include) > 0 && !i.include.Contains(ext) {
@@ -298,7 +302,8 @@ func (i *iter) processSingle(ctx context.Context, message *tg.Message, from peer
 
 		to: to,
 
-		opts: i.opts,
+		opts:      i.opts,
+		shortEdge: selected.shortEdge,
 	}
 
 	return true, false
@@ -444,7 +449,7 @@ func sortDialogs(dialogs []*tmessage.Dialog, desc bool) {
 // 	return sum
 // }
 
-func fingerprint(dialogs []*tmessage.Dialog) string {
+func fingerprint(dialogs []*tmessage.Dialog, quality VideoQuality) string {
 	endian := binary.BigEndian
 	buf, b := &bytes.Buffer{}, make([]byte, 8)
 	for _, m := range dialogs {
@@ -456,5 +461,9 @@ func fingerprint(dialogs []*tmessage.Dialog) string {
 		}
 	}
 
-	return fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	id := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
+	if quality == OriginalVideoQuality { // Keep checkpoints from before quality selection usable in original mode.
+		return id
+	}
+	return id + "-video-" + quality.String()
 }

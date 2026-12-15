@@ -27,17 +27,18 @@ import (
 )
 
 type Options struct {
-	Dir        string
-	RewriteExt bool
-	SkipSame   bool
-	Template   string
-	URLs       []string
-	Files      []string
-	Include    []string
-	Exclude    []string
-	Desc       bool
-	Takeout    bool
-	Group      bool // auto detect grouped message
+	Dir          string
+	RewriteExt   bool
+	SkipSame     bool
+	Template     string
+	URLs         []string
+	Files        []string
+	Include      []string
+	Exclude      []string
+	Desc         bool
+	Takeout      bool
+	Group        bool // auto detect grouped message
+	VideoQuality VideoQuality
 
 	// resume opts
 	Continue, Restart bool
@@ -69,8 +70,9 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	logctx.From(ctx).Debug("Collect dialogs",
 		zap.Any("dialogs", dialogs))
 
+	selector := newMediaSelector(ctx, c.API(), opts.VideoQuality)
 	if opts.Serve {
-		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout)
+		return serve(ctx, kvd, pool, dialogs, opts.Port, opts.Takeout, selector)
 	}
 
 	manager := peers.Options{Storage: storage.NewPeers(kvd)}.Build(pool.Default(ctx))
@@ -79,6 +81,7 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 	if err != nil {
 		return err
 	}
+	it.media = selector
 
 	if !opts.Restart {
 		// resume download and ask user to continue
