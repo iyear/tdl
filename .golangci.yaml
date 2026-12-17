@@ -15,6 +15,9 @@ linters:
   settings:
     exhaustive:
       default-signifies-exhaustive: true
+    goconst:
+      # Retain the pre-upgrade scope for calls and composite literals.
+      exclude-types: [Call, CompositeLit]
     nakedret:
       max-func-lines: 0
   exclusions:
