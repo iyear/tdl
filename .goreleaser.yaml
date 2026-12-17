@@ -24,6 +24,10 @@ builds:
       - arm64
       - riscv64
       - loong64
+    # Go 1.26 removed the 32-bit Windows ARM port.
+    ignore:
+      - goos: windows
+        goarch: arm
     goarm:
       - 5
       - 6
