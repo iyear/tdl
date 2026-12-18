@@ -11,6 +11,12 @@ on:
     tags:
       - 'v*'
 
+# Both registry logins use their own secrets. GITHUB_TOKEN is only read by
+# docker/metadata-action (repository details) and by the gha cache lookups.
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   docker:
     runs-on: ubuntu-22.04
