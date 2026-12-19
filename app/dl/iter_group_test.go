@@ -18,13 +18,13 @@ func TestIterSchedulesAlbumMembersOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		input    []int
-		finished map[int]struct{}
+		finished map[string]struct{}
 		want     []int
 		wantPos  int
 	}{
 		{name: "one album member", input: []int{102}, want: []int{101, 102}, wantPos: 2},
 		{name: "overlapping album members", input: []int{101, 102, 103}, want: []int{101, 102, 103}, wantPos: 5},
-		{name: "resume", input: []int{101, 102, 103}, finished: map[int]struct{}{0: {}, 4: {}}, want: []int{102}, wantPos: 5},
+		{name: "resume", input: []int{101, 102, 103}, finished: map[string]struct{}{"0": {}, "4": {}}, want: []int{102}, wantPos: 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			chat := &tg.Chat{ID: 1, Title: "Test chat", Photo: &tg.ChatPhotoEmpty{}}

@@ -75,12 +75,11 @@ func (p *progress) OnDone(elem downloader.Elem, err error) {
 		return
 	}
 
-	p.it.Finish(e.logicalPos)
-
 	if err := p.donePost(e); err != nil {
 		p.fail(t, elem, errors.Wrap(err, "post file"))
 		return
 	}
+	p.it.Finish(e.resumeKey)
 }
 
 func (p *progress) donePost(elem *iterElem) error {

@@ -12,8 +12,9 @@ import (
 )
 
 type iterElem struct {
-	id         int // tracker id for progress tracking
-	logicalPos int // logical position for resume/finished tracking
+	id        int // tracker id for progress tracking
+	resumeKey string
+	paidIndex int // one-based suffix for files in a multi-item paid message
 
 	from    peers.Peer
 	fromMsg *tg.Message

@@ -97,6 +97,8 @@ Export last 10 zip files that `size > 5MiB` and `views > 200`:
 tdl chat export -c CHAT -T last -i 10 -f "Views>200 && Media.Name endsWith '.zip' && Media.Size > 5*1024*1024"
 {{< /command >}}
 
+To export only messages with unlocked paid media, use `-f PaidMedia`. For a paid message, the `Media` filter fields describe the first downloadable file.
+
 ## With Content
 
 Export with message content:

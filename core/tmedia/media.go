@@ -1,6 +1,8 @@
 package tmedia
 
 import (
+	"iter"
+
 	"github.com/gotd/td/tg"
 )
 
@@ -44,6 +46,18 @@ func GetExtendedMedia(mm tg.MessageExtendedMediaClass) (*Media, bool) {
 		return nil, false
 	}
 	return ExtractMedia(m.Media)
+}
+
+// GetPaidMedia yields downloadable files at their original extended_media indices.
+// Telegram exposes locked items as previews, which have no download location.
+func GetPaidMedia(paid *tg.MessageMediaPaidMedia) iter.Seq2[int, *Media] {
+	return func(yield func(int, *Media) bool) {
+		for index, extended := range paid.ExtendedMedia {
+			if media, ok := GetExtendedMedia(extended); ok && !yield(index, media) {
+				return
+			}
+		}
+	}
 }
 
 func GetDocumentThumb(doc *tg.Document) (*Media, bool) {

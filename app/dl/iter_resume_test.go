@@ -8,7 +8,6 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/iyear/tdl/core/downloader"
 	"github.com/iyear/tdl/pkg/tmessage"
 )
 
@@ -28,9 +27,8 @@ func TestProcessSkipsFinishedWithoutAPI(t *testing.T) {
 			Peer:     &tg.InputPeerChat{ChatID: 1},
 			Messages: []int{100},
 		}},
-		finished:   map[int]struct{}{0: {}}, // logicalPos 0 already finished
+		finished:   map[string]struct{}{"0": {}}, // logicalPos 0 already finished
 		logicalPos: 0,
-		elem:       make(chan downloader.Elem, 10),
 	}
 
 	ret, skip := it.process(context.Background())
@@ -55,9 +53,8 @@ func TestProcessGroupModeDoesNotFastSkip(t *testing.T) {
 			Peer:     &tg.InputPeerChat{ChatID: 1},
 			Messages: []int{100},
 		}},
-		finished:   map[int]struct{}{0: {}},
+		finished:   map[string]struct{}{"0": {}},
 		logicalPos: 0,
-		elem:       make(chan downloader.Elem, 10),
 	}
 
 	assert.Panics(t, func() { _, _ = it.process(context.Background()) },

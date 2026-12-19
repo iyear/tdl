@@ -16,7 +16,8 @@ type EnvMessage struct {
 	FromID        int64           `comment:"ID of the sender of the message"`
 	Date          int             `comment:"Date of the message"`
 	Message       string          `comment:"The message"`
-	Media         EnvMessageMedia `comment:"Media attachment"`
+	Media         EnvMessageMedia `comment:"Media attachment (first downloadable file for paid media)"`
+	PaidMedia     bool            `comment:"Whether the message contains downloadable paid media"`
 	Views         int             `comment:"View count"`
 	Forwards      int             `comment:"Forward count"`
 }
@@ -42,7 +43,16 @@ func ConvertEnvMessage(msg *tg.Message) EnvMessage {
 	m.Date = msg.Date
 	m.Message = msg.Message
 
-	if media, ok := tmedia.GetMedia(msg); ok {
+	attachment, _ := msg.GetMedia()
+	media, _ := tmedia.ExtractMedia(attachment)
+	if paid, ok := attachment.(*tg.MessageMediaPaidMedia); ok {
+		for _, item := range tmedia.GetPaidMedia(paid) {
+			media = item
+			m.PaidMedia = true
+			break
+		}
+	}
+	if media != nil {
 		m.Media = EnvMessageMedia{
 			Name: media.Name,
 			Size: media.Size,

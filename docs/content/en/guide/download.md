@@ -42,6 +42,17 @@ Please refer to [Export Messages](/guide/tools/export-messages)
 tdl dl -f result1.json -f result2.json
 {{< /command >}}
 
+## Paid media
+
+Use the built-in downloader to download paid media that your Telegram account has unlocked. Pass a message link to `tdl dl -u`, or export the chat and pass the JSON file to `tdl dl -f`.
+
+{{< command >}}
+tdl chat export -c CHAT -f PaidMedia
+tdl dl -f tdl-export.json
+{{< /command >}}
+
+The downloader skips locked previews. If a paid message contains multiple items, tdl adds each file's position before its extension to keep the names distinct. When you resume, tdl skips the files it already completed.
+
 ## Combine Sources:
 
 {{< command >}}
