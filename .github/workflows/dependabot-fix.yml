@@ -15,9 +15,9 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
       - name: Setup Golang env
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -27,6 +27,6 @@ jobs:
           gomods: |
             **/go.mod
             -docs/go.mod
-      - uses: stefanzweifel/git-auto-commit-action@v7
+      - uses: stefanzweifel/git-auto-commit-action@v7.3.1
         with:
           commit_message: "chore(deps): tidy modules"

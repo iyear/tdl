@@ -11,18 +11,25 @@ on:
     tags:
       - 'v*'
 
+# Both registry logins use their own secrets. GITHUB_TOKEN is only read by
+# docker/metadata-action (repository details) and by the gha cache lookups.
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   docker:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@v6.2.0
         with:
           context: git
           images: |
@@ -33,9 +40,9 @@ jobs:
             type=ref,event=branch
             type=ref,event=pr
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@v4.4.0
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@v4.4.1
         with:
           buildkitd-config-inline: |
             [worker.oci]
@@ -61,7 +68,7 @@ jobs:
           echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "commit_date=$(git show -s --format=%cI)" >> "$GITHUB_OUTPUT"
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           cache-from: type=gha
