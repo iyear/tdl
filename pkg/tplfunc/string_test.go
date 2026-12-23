@@ -266,3 +266,47 @@ func TestKebabCase(t *testing.T) {
 		})
 	}
 }
+
+func TestFilenamify(t *testing.T) {
+	long := strings.Repeat("a", 120)
+
+	tests := []struct {
+		name string
+		S    string
+		Args string
+		want string
+	}{
+		{name: "empty", S: "", want: "invalid-filename"},
+		{name: "short", S: "video.mp4", want: "video.mp4"},
+		{name: "reserved characters", S: "a/b:c?.mp4", want: "a!b!c!.mp4"},
+		{name: "default length", S: long + ".mp4", want: long[:96] + ".mp4"},
+		{name: "default length without extension", S: long, want: long[:100]},
+		{name: "exact length", S: "12345.mp4", Args: "9", want: "12345.mp4"},
+		{name: "one too long", S: "123456.mp4", Args: "9", want: "12345.mp4"},
+		{name: "multibyte", S: "一千零一夜第七夜.txt", Args: "8", want: "一千零一.txt"},
+		{name: "last extension only", S: "archive-2026.tar.gz", Args: "10", want: "archive.gz"},
+		{name: "limit shorter than extension", S: "book.epub", Args: "4", want: "book"},
+		{name: "sentence is not an extension", S: "Read this first. Then the rest", Args: "10", want: "Read this "},
+		{name: "zero is the default length", S: long + ".mp4", Args: "0", want: long[:96] + ".mp4"},
+		{name: "too many arguments", S: "video.mp4", Args: "1 2", want: "invalid-MaxLength"},
+	}
+
+	m := FuncMap(Filenamify())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := strings.Builder{}
+
+			err := template.Must(template.New("test").
+				Funcs(m).
+				Parse(fmt.Sprintf(`{{ filenamify .S %s }}`, tt.Args))).
+				Execute(&got, tt)
+			if err != nil {
+				t.Errorf("filenamify() error = %v", err)
+				return
+			}
+			if got.String() != tt.want {
+				t.Errorf("filenamify() got = %v, want %v", got.String(), tt.want)
+			}
+		})
+	}
+}

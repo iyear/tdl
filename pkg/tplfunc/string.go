@@ -1,6 +1,9 @@
 package tplfunc
 
 import (
+	"math"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"text/template"
 
@@ -73,15 +76,35 @@ func Filenamify() Func {
 			if len(maxLength) > 1 {
 				return "invalid-MaxLength"
 			}
+			limit := filenamify.MAX_FILENAME_LENGTH
+			if len(maxLength) > 0 && maxLength[0] > 0 {
+				limit = maxLength[0]
+			}
 			res, err := filenamify.FilenamifyV2(s, func(options *filenamify.Options) {
-				if len(maxLength) > 0 {
-					options.MaxLength = maxLength[0]
-				}
+				options.MaxLength = math.MaxInt32 // cut below, to keep the extension
 			})
 			if err != nil || res == "" {
 				return "invalid-filename"
 			}
-			return res
+			return truncateFilename(res, limit)
 		}
 	}
+}
+
+// reFileExt matches a file extension, but not the text after the last dot of a sentence.
+var reFileExt = regexp.MustCompile(`^\.[0-9A-Za-z]{1,8}$`)
+
+// truncateFilename limits name to limit characters. If name has a file extension
+// that fits, the characters before the extension are cut.
+func truncateFilename(name string, limit int) string {
+	runes := []rune(name)
+	if len(runes) <= limit {
+		return name
+	}
+
+	ext := filepath.Ext(name)
+	if !reFileExt.MatchString(ext) || len(ext) >= limit {
+		ext = ""
+	}
+	return string(runes[:limit-len(ext)]) + ext
 }
