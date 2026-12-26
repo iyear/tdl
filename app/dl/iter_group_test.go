@@ -29,7 +29,7 @@ func TestIterSchedulesAlbumMembersOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			chat := &tg.Chat{ID: 1, Title: "Test chat", Photo: &tg.ChatPhotoEmpty{}}
 			peer := &tg.InputPeerChat{ChatID: chat.ID}
-			api := tg.NewClient(albumHistory{chat: chat, messages: []*tg.Message{
+			api := tg.NewClient(albumHistory{chat: chat, messages: []tg.MessageClass{
 				albumTestMessage(chat.ID, 103, 0),
 				albumTestMessage(chat.ID, 102, 42),
 				albumTestMessage(chat.ID, 101, 42),
@@ -63,7 +63,7 @@ func (p albumTestPool) Default(context.Context) *tg.Client { return p.api }
 
 type albumHistory struct {
 	chat     *tg.Chat
-	messages []*tg.Message
+	messages []tg.MessageClass
 }
 
 func (h albumHistory) Invoke(_ context.Context, input bin.Encoder, output bin.Decoder) error {
@@ -74,7 +74,7 @@ func (h albumHistory) Invoke(_ context.Context, input bin.Encoder, output bin.De
 	case *tg.MessagesGetHistoryRequest:
 		history := &tg.MessagesMessages{Chats: []tg.ChatClass{h.chat}}
 		for _, message := range h.messages {
-			if message.ID < req.OffsetID && len(history.Messages) < req.Limit {
+			if message.GetID() < req.OffsetID && len(history.Messages) < req.Limit {
 				history.Messages = append(history.Messages, message)
 			}
 		}

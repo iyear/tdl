@@ -223,6 +223,47 @@ func TestIterReturnValues(t *testing.T) {
 	})
 }
 
+// TestIterSkipsDeletedMessage covers what Telegram returns in place of a deleted
+// message: the closest older message of any type, or nothing.
+func TestIterSkipsDeletedMessage(t *testing.T) {
+	const chatID = 1
+	service := &tg.MessageService{
+		ID:     101,
+		PeerID: &tg.PeerChat{ChatID: chatID},
+		Action: &tg.MessageActionPinMessage{},
+	}
+
+	for _, tc := range []struct {
+		name  string
+		older []tg.MessageClass
+	}{
+		{name: "older message", older: []tg.MessageClass{albumTestMessage(chatID, 101, 0)}},
+		{name: "older service message", older: []tg.MessageClass{service}},
+		{name: "no older message"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &tg.Chat{ID: chatID, Title: "Test chat", Photo: &tg.ChatPhotoEmpty{}}
+			api := tg.NewClient(albumHistory{
+				chat:     chat,
+				messages: append([]tg.MessageClass{albumTestMessage(chatID, 103, 0)}, tc.older...),
+			})
+			it, err := newIter(albumTestPool{api: api}, peers.Options{}.Build(api),
+				[][]*tmessage.Dialog{{{Peer: &tg.InputPeerChat{ChatID: chatID}, Messages: []int{102, 103}}}},
+				Options{Dir: t.TempDir(), Template: "{{ .MessageID }}.mp4"}, 0)
+			require.NoError(t, err)
+
+			require.True(t, it.Next(context.Background()), "iteration stopped: %v", it.Err())
+			elem := it.Value().(*iterElem)
+			require.NoError(t, elem.to.Close())
+			assert.Equal(t, 103, elem.fromMsg.ID)
+			assert.Equal(t, []string{"1/102"}, it.DeletedIDs())
+
+			require.False(t, it.Next(context.Background()))
+			require.NoError(t, it.Err())
+		})
+	}
+}
+
 // createDeletedMessageError simulates the error returned by tutil.GetSingleMessage
 // when a message has been deleted (see tutil.go:190)
 func createDeletedMessageError(peerID int64, msgID int) error {
