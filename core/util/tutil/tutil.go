@@ -179,18 +179,20 @@ func GetSingleMessage(ctx context.Context, c *tg.Client, peer tg.InputPeerClass,
 		GetHistory(peer).OffsetID(msg + 1).
 		BatchSize(1).Iter()
 
-	if !it.Next(ctx) {
-		return nil, errors.Wrap(it.Err(), "get single message")
+	found := it.Next(ctx)
+	if err := it.Err(); err != nil {
+		return nil, errors.Wrap(err, "get single message")
+	}
+
+	// If the message is deleted, Telegram returns the closest older message,
+	// which can be a service message, or nothing if there is no older one.
+	if !found || it.Value().Msg.GetID() != msg {
+		return nil, fmt.Errorf("the message %d/%d: %w", GetInputPeerID(peer), msg, ErrMessageDeleted)
 	}
 
 	m, ok := it.Value().Msg.(*tg.Message)
 	if !ok {
 		return nil, errors.Errorf("invalid message %d", msg)
-	}
-
-	// check if message is deleted
-	if m.GetID() != msg {
-		return nil, fmt.Errorf("the message %d/%d: %w", GetInputPeerID(peer), msg, ErrMessageDeleted)
 	}
 
 	return m, nil
