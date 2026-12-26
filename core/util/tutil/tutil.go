@@ -40,8 +40,14 @@ func ParseMessageLink(ctx context.Context, manager *peers.Manager, s string) (pe
 	paths := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
 
 	// https://t.me/opencfdchannel/4434?comment=360409
+	// https://t.me/c/1697797156/151?comment=360409
 	if c := u.Query().Get("comment"); c != "" {
-		peer, err := GetInputPeer(ctx, manager, paths[0])
+		from := paths[0]
+		if from == "c" && len(paths) > 1 {
+			from = paths[1]
+		}
+
+		peer, err := GetInputPeer(ctx, manager, from)
 		if err != nil {
 			return nil, 0, errors.Wrap(err, "input peer")
 		}
