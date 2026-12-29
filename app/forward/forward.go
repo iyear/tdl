@@ -6,6 +6,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/vm"
@@ -122,6 +123,9 @@ func Run(ctx context.Context, c *telegram.Client, kvd storage.Storage, opts Opti
 
 	fwOpts.Iter = newIter(iterOpts)
 	fwOpts.Progress = newProgress(fwProgress)
+	fwOpts.OnThumbnailTimeout = func(messageID int, timeout time.Duration) {
+		fwProgress.Log("Thumbnail download for message %d timed out after %s. Continuing without a thumbnail.", messageID, timeout)
+	}
 
 	go fwProgress.Render()
 	defer prog.Wait(ctx, fwProgress)
