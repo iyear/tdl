@@ -36,6 +36,8 @@ type Options struct {
 	// OnSent reports successful sends. For a completed album, ids includes its
 	// previously sent members as well.
 	OnSent func(from peers.Peer, ids []int, complete bool)
+	// OnThumbnailTimeout reports a media item continuing without its thumbnail.
+	OnThumbnailTimeout func(messageID int, timeout time.Duration)
 }
 
 type Forwarder struct {
@@ -207,7 +209,6 @@ func (f *Forwarder) forwardMessage(ctx context.Context, elem Elem, grouped ...*t
 		}
 
 		mediaFile, err := f.cloneMedia(ctx, cloneOptions{
-			elem:  elem,
 			media: media,
 			progress: &wrapProgress{
 				elem:     elem,
@@ -251,15 +252,22 @@ func (f *Forwarder) forwardMessage(ctx context.Context, elem Elem, grouped ...*t
 
 			if thumb, ok := tmedia.GetDocumentThumb(doc); ok {
 				thumbFile, err := f.cloneMedia(ctx, cloneOptions{
-					elem:     elem,
-					media:    thumb,
-					progress: nopProgress{},
+					media:     thumb,
+					progress:  nopProgress{},
+					thumbnail: true,
 				}, elem.AsDryRun())
-				if err != nil {
+				switch {
+				case errors.Is(err, errThumbnailDownloadTimeout):
+					log.Warn("Thumbnail download timed out, continuing without thumbnail",
+						zap.Int("media_message", msg.ID), zap.Duration("timeout", thumbnailDownloadTimeout))
+					if f.opts.OnThumbnailTimeout != nil {
+						f.opts.OnThumbnailTimeout(msg.ID, thumbnailDownloadTimeout)
+					}
+				case err != nil:
 					return nil, errors.Wrap(err, "clone thumb")
+				default:
+					document.Thumb = thumbFile
 				}
-
-				document.Thumb = thumbFile
 			}
 
 			document.SetFlags()
@@ -346,6 +354,9 @@ func (f *Forwarder) forwardMessage(ctx context.Context, elem Elem, grouped ...*t
 			sentIDs = make([]int, 0, len(grouped))
 			for _, gm := range grouped {
 				m, err := convForwardedMedia(gm)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if err != nil {
 					log.Debug("Can't convert forwarded media", zap.Error(err))
 					continue
@@ -391,6 +402,9 @@ func (f *Forwarder) forwardMessage(ctx context.Context, elem Elem, grouped ...*t
 		}
 
 		media, err := convForwardedMedia(elem.Msg())
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			log.Debug("Can't convert forwarded media", zap.Error(err))
 			return forwardTextOnly(elem.Msg())

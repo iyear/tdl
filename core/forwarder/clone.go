@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"time"
 
 	"github.com/go-faster/errors"
 	"github.com/gotd/td/telegram/downloader"
@@ -18,10 +19,14 @@ import (
 	"github.com/iyear/tdl/core/util/tutil"
 )
 
+const thumbnailDownloadTimeout = 30 * time.Second
+
+var errThumbnailDownloadTimeout = errors.New("thumbnail download timed out")
+
 type cloneOptions struct {
-	elem     Elem
-	media    *tmedia.Media
-	progress progressAdd
+	media     *tmedia.Media
+	progress  progressAdd
+	thumbnail bool
 }
 
 type progressAdd interface {
@@ -48,15 +53,27 @@ func (f *Forwarder) cloneMedia(ctx context.Context, opts cloneOptions, dryRun bo
 
 	threads := tutil.BestThreads(opts.media.Size, f.opts.Threads)
 
+	// All attempts, including repeated FLOOD_WAITs, share one deadline.
+	// The upload below still uses the original context.
+	downloadCtx := ctx
+	if opts.thumbnail {
+		var cancel context.CancelFunc
+		downloadCtx, cancel = context.WithTimeoutCause(ctx, thumbnailDownloadTimeout, errThumbnailDownloadTimeout)
+		defer cancel()
+	}
+
 	_, err = downloader.NewDownloader().
 		WithPartSize(tdownloader.MaxPartSize).
-		Download(f.opts.Pool.Client(ctx, opts.media.DC), opts.media.InputFileLoc).
+		Download(f.opts.Pool.Client(downloadCtx, opts.media.DC), opts.media.InputFileLoc).
 		WithThreads(threads).
-		Parallel(ctx, writeAt{
+		Parallel(downloadCtx, writeAt{
 			f:    temp,
 			opts: opts,
 		})
 	if err != nil {
+		if context.Cause(downloadCtx) == errThumbnailDownloadTimeout && ctx.Err() == nil {
+			return nil, errThumbnailDownloadTimeout
+		}
 		return nil, errors.Wrap(err, "download")
 	}
 
