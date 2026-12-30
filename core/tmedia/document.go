@@ -32,16 +32,10 @@ func GetDocumentName(doc *tg.Document) string {
 	for _, attr := range doc.Attributes {
 		name, ok := attr.(*tg.DocumentAttributeFilename)
 		if ok {
-			cleaned := strings.Map(func(r rune) rune {
-				if unicode.IsControl(r) {
-					return -1
-				}
-				return r
-			}, name.FileName)
-			if cleaned != "" {
+			if cleaned := sanitizeFileName(name.FileName); cleaned != "" {
 				return cleaned
 			}
-			break
+			break // fall back to the ID-based name below
 		}
 	}
 
@@ -52,4 +46,19 @@ func GetDocumentName(doc *tg.Document) string {
 		ext = mime.Extension()
 	}
 	return strconv.FormatInt(doc.ID, 10) + ext
+}
+
+// sanitizeFileName removes control characters from a document file name.
+//
+// Telegram does not validate file names uploaded by clients, so a name may
+// contain invisible control characters such as NUL or TAB (#1154). They
+// break extension filters like `Media.Name endsWith ".zip"` and cannot be
+// used in a file name on Windows.
+func sanitizeFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
 }
