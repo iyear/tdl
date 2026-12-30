@@ -2,6 +2,8 @@ package tmedia
 
 import (
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/gotd/td/tg"
@@ -30,7 +32,16 @@ func GetDocumentName(doc *tg.Document) string {
 	for _, attr := range doc.Attributes {
 		name, ok := attr.(*tg.DocumentAttributeFilename)
 		if ok {
-			return name.FileName
+			cleaned := strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return -1
+				}
+				return r
+			}, name.FileName)
+			if cleaned != "" {
+				return cleaned
+			}
+			break
 		}
 	}
 
